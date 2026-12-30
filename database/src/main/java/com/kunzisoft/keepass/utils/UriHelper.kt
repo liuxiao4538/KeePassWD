@@ -29,6 +29,8 @@ import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import com.kunzisoft.keepass.webdav.WebDavSyncManager
+import com.kunzisoft.keepass.webdav.withWebDavScheme
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
@@ -104,6 +106,7 @@ fun ContentResolver.getUriInputStream(fileUri: Uri?): InputStream? {
     return when {
         fileUri.withFileScheme() -> fileUri.path?.let { FileInputStream(it) }
         fileUri.withContentScheme() -> this.openInputStream(fileUri)
+        fileUri.withWebDavScheme() -> WebDavSyncManager.openInputStream(fileUri)
         else -> null
     }
 }
@@ -115,6 +118,7 @@ fun ContentResolver.getUriOutputStream(fileUri: Uri?): OutputStream? {
         return null
     return when {
         fileUri.withFileScheme() -> fileUri.path?.let { FileOutputStream(it) }
+        fileUri.withWebDavScheme() -> WebDavSyncManager.openOutputStream(fileUri)
         fileUri.withContentScheme() -> {
             try {
                 this.openOutputStream(fileUri, "wt")

@@ -24,13 +24,16 @@ import android.net.Uri
 import com.kunzisoft.keepass.database.ContextualDatabase
 import com.kunzisoft.keepass.database.MainCredential
 import com.kunzisoft.keepass.database.element.MasterCredential
-import com.kunzisoft.keepass.database.exception.DatabaseException
 import com.kunzisoft.keepass.hardware.HardwareKey
 import com.kunzisoft.keepass.tasks.ActionRunnable
 import com.kunzisoft.keepass.tasks.ProgressTaskUpdater
 import com.kunzisoft.keepass.utils.AppUtil.getLimits
 import com.kunzisoft.keepass.utils.clear
 import com.kunzisoft.keepass.utils.getUriOutputStream
+import com.kunzisoft.keepass.webdav.WebDavSyncManager
+import com.kunzisoft.keepass.webdav.withWebDavScheme
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 open class SaveDatabaseRunnable(
@@ -63,21 +66,53 @@ open class SaveDatabaseRunnable(
             try {
                 val contentResolver = context.contentResolver
                 mMasterCredential = mainCredential?.toMasterCredential(contentResolver)
+                val targetUri = databaseCopyUri ?: database.fileUri
                 // Build temp database file to avoid file corruption if error
-                database.saveData(
-                    cacheFile = File.createTempFile("db_", ".tmp", context.cacheDir),
-                    databaseOutputStream = {
-                        contentResolver.getUriOutputStream(databaseCopyUri ?: database.fileUri)
-                    },
-                    masterCredential = mMasterCredential,
-                    challengeResponseRetriever = cachingRetriever,
-                    limits = context.getLimits()
-                )
+                val cacheFile = File.createTempFile("db_", ".tmp", context.cacheDir)
+                if (targetUri != null && targetUri.withWebDavScheme() && databaseCopyUri == null) {
+                    val localOutput = ByteArrayOutputStream()
+                    database.saveData(
+                        cacheFile = cacheFile,
+                        databaseOutputStream = { localOutput },
+                        masterCredential = mMasterCredential,
+                        challengeResponseRetriever = cachingRetriever,
+                        limits = context.getLimits()
+                    )
+                    // Conditional PUT with ETag; on conflict decrypt & merge remote database first
+                    WebDavSyncManager.uploadWithAutoMerge(targetUri, localOutput.toByteArray()) { remoteBytes ->
+                        database.mergeData(
+                            databaseToMergeStream = ByteArrayInputStream(remoteBytes),
+                            databaseToMergeMasterCredential = mMasterCredential,
+                            databaseToMergeChallengeResponseRetriever = cachingRetriever,
+                            limits = context.getLimits(),
+                            progressTaskUpdater = progressTaskUpdater
+                        )
+                        val mergedOutput = ByteArrayOutputStream()
+                        database.saveData(
+                            cacheFile = File.createTempFile("db_merge_", ".tmp", context.cacheDir),
+                            databaseOutputStream = { mergedOutput },
+                            masterCredential = null,
+                            challengeResponseRetriever = cachingRetriever,
+                            limits = context.getLimits()
+                        )
+                        mergedOutput.toByteArray()
+                    }
+                } else {
+                    database.saveData(
+                        cacheFile = cacheFile,
+                        databaseOutputStream = {
+                            contentResolver.getUriOutputStream(targetUri)
+                        },
+                        masterCredential = mMasterCredential,
+                        challengeResponseRetriever = cachingRetriever,
+                        limits = context.getLimits()
+                    )
+                }
                 // Indicate data was saved only if it's not a new location
                 if (databaseCopyUri == null) {
                     database.indicateUpToDateData()
                 }
-            } catch (e: DatabaseException) {
+            } catch (e: Exception) {
                 setError(e)
             }
         } else if (dataModified) {

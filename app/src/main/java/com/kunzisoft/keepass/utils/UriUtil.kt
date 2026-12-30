@@ -29,6 +29,8 @@ import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
 import com.kunzisoft.keepass.R
 import com.kunzisoft.keepass.app.database.FileDatabaseHistoryAction
+import com.kunzisoft.keepass.webdav.WebDavSyncManager
+import com.kunzisoft.keepass.webdav.withWebDavScheme
 import java.io.File
 
 
@@ -47,6 +49,9 @@ object UriUtil {
                 this.withContentScheme() -> {
                     DocumentFile.fromSingleUri(context, this)
                 }
+                this.withWebDavScheme() -> {
+                    DocumentFile.fromFile(WebDavSyncManager.cachedFile(this))
+                }
                 else -> {
                     Log.e("FileData", "Content scheme not known")
                     null
@@ -62,6 +67,7 @@ object UriUtil {
                                      uri: Uri,
                                      release: Boolean,
                                      readOnly: Boolean) {
+        if (uri.withWebDavScheme()) return
         try {
             // try to persist read and write permissions
             contentResolver?.apply {

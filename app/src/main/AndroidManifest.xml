@@ -8,6 +8,8 @@
       android:largeScreens="true"
       android:anyDensity="true" />
     <uses-permission
+        android:name="android.permission.INTERNET" />
+    <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -190,6 +192,10 @@
         <activity
             android:name="com.kunzisoft.keepass.settings.SettingsActivity"
             android:exported="false" />
+        <activity
+            android:name="com.kunzisoft.keepass.settings.WebDavSettingsActivity"
+            android:exported="false"
+            android:label="@string/webdav_settings_title" />
         <activity
             android:name="com.kunzisoft.keepass.settings.DeviceUnlockSettingsActivity"
             android:exported="false" />

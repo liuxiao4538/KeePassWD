@@ -787,4 +787,20 @@
     <string name="error_app_origin_signature_mismatch">应用签名不匹配。无法选中此条目。</string>
     <string name="passkeys_missing_signature_browser_ask_explanation">警告：%1$s 似乎是浏览器。不推荐直接将浏览器签名添加到通行密钥条目，因这会破坏浏览器和设备间的便携性。\n\n请在设置中的“特权应用”列表中启用此浏览器。</string>
     <string name="passkeys_missing_signature_open_privileged_apps">特权应用设置</string>
+    <string name="menu_webdav_settings">WebDAV 同步</string>
+    <string name="menu_webdav_settings_summary">直接读写 WebDAV 服务器上的 .kdbx 数据库</string>
+    <string name="webdav_server_url">WebDAV 目录 URL</string>
+    <string name="webdav_username">用户名</string>
+    <string name="webdav_password">密码 / 应用专用令牌</string>
+    <string name="webdav_remote_path">数据库文件路径</string>
+    <string name="webdav_allow_http">允许明文 HTTP（仅限局域网）</string>
+    <string name="webdav_allow_self_signed">允许自签名 TLS 证书</string>
+    <string name="webdav_test_connection">测试连接</string>
+    <string name="webdav_save">保存设置</string>
+    <string name="webdav_save_and_open">保存并打开数据库</string>
+    <string name="webdav_open_button">WebDAV</string>
+    <string name="webdav_settings_title">WebDAV 设置</string>
+    <string name="webdav_saved">WebDAV 设置已保存</string>
+    <string name="webdav_need_config">请先配置 WebDAV 服务器</string>
+    <string name="webdav_testing">正在测试 WebDAV 连接…</string>
 </resources>

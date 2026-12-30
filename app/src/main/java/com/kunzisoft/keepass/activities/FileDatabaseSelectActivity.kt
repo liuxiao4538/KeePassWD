@@ -65,6 +65,9 @@ import com.kunzisoft.keepass.model.SearchInfo
 import com.kunzisoft.keepass.services.DatabaseTaskNotificationService.Companion.ACTION_DATABASE_CREATE_TASK
 import com.kunzisoft.keepass.services.DatabaseTaskNotificationService.Companion.ACTION_DATABASE_LOAD_TASK
 import com.kunzisoft.keepass.settings.PreferencesUtil
+import com.kunzisoft.keepass.settings.WebDavSettingsActivity
+import com.kunzisoft.keepass.webdav.WebDavConfigStore
+import com.kunzisoft.keepass.webdav.buildWebDavUri
 import com.kunzisoft.keepass.tasks.ActionRunnable
 import com.kunzisoft.keepass.utils.AppUtil.isContributingUser
 import com.kunzisoft.keepass.utils.DexUtil
@@ -148,6 +151,26 @@ class FileDatabaseSelectActivity : DatabaseModeActivity() {
         // Open database button
         openDatabaseButtonView = findViewById(R.id.open_database_button)
         openDatabaseButtonView?.setOpenFileClickListener(this, openDatabaseFileResultLauncher)
+
+        // WebDAV button: one tap to open the configured remote database
+        findViewById<View>(R.id.webdav_database_button)?.setOnClickListener {
+            val config = WebDavConfigStore.load(this)
+            if (config.baseUrl.isEmpty()) {
+                startActivity(Intent(this, WebDavSettingsActivity::class.java))
+            } else {
+                try {
+                    launchMainCredentialActivityWithPath(
+                        buildWebDavUri(config.id, config.defaultPath)
+                    )
+                } catch (e: Exception) {
+                    Snackbar.make(coordinatorLayout, e.message ?: getString(R.string.webdav_need_config), Snackbar.LENGTH_LONG).asError().show()
+                }
+            }
+        }
+        findViewById<View>(R.id.webdav_database_button)?.setOnLongClickListener {
+            startActivity(Intent(this, WebDavSettingsActivity::class.java))
+            true
+        }
 
         // History list
         val fileDatabaseHistoryRecyclerView = findViewById<RecyclerView>(R.id.file_list)

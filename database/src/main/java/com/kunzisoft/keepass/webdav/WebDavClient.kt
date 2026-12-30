@@ -1,0 +1,299 @@
+package com.kunzisoft.keepass.webdav
+
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.Locale
+import javax.net.ssl.HostnameVerifier
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+
+/**
+ * Minimal WebDAV HTTP client backed by HttpURLConnection (no extra dependencies).
+ * Supports Basic and Digest auth, ETag conditional writes, redirects, and strict TLS by default.
+ */
+class WebDavClient(private val config: WebDavConfig) {
+
+    data class Response(val bytes: ByteArray, val etag: String?, val lastModified: Long)
+
+    private val digestNonceCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun get(url: String): Response = execute("GET", url, null, null, allowNotFound = false)!!
+
+    fun head(url: String): Response? = execute("HEAD", url, null, null, allowNotFound = true)
+
+    /**
+     * Uploads bytes with ETag preconditions:
+     * - expectedETag == null -> If-None-Match: * (create only, never overwrite)
+     * - expectedETag != null -> If-Match: <etag> (overwrite only if unchanged)
+     * Returns the new ETag, if the server provided one.
+     */
+    fun put(url: String, bytes: ByteArray, expectedETag: String?): String? {
+        val response = execute("PUT", url, bytes, expectedETag, allowNotFound = false)
+        return response?.etag
+    }
+
+    private fun execute(
+        method: String,
+        initialUrl: String,
+        body: ByteArray?,
+        expectedETag: String?,
+        allowNotFound: Boolean
+    ): Response? {
+        validateWebDavUrl(initialUrl, config.allowHttp)
+        var url = initialUrl
+        var authScheme: String? = null // "Basic" or "Digest"
+        var digestChallenge: Map<String, String>? = null
+
+        for (redirectCount in 0..MAX_REDIRECTS) {
+            val connection = openConnection(url, method)
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            if (expectedETag != null && method == "PUT") {
+                // RFC 7232: entity-tags must be quoted; strip the weak prefix for strong comparison.
+                val strongTag = expectedETag.removePrefix("W/").trim('"')
+                connection.setRequestProperty("If-Match", "\"$strongTag\"")
+            } else if (method == "PUT") {
+                connection.setRequestProperty("If-None-Match", "*")
+            }
+            if (body != null) {
+                connection.doOutput = true
+                connection.setFixedLengthStreamingMode(body.size)
+                connection.setRequestProperty("Content-Type", "application/octet-stream")
+            }
+            when (authScheme) {
+                "Basic" -> connection.setRequestProperty("Authorization", basicAuth())
+                "Digest" -> digestChallenge?.let {
+                    connection.setRequestProperty("Authorization", digestAuth(method, url, it))
+                }
+            }
+
+            try {
+                connection.connect()
+                if (body != null) {
+                    connection.outputStream.use { out: OutputStream -> out.write(body) }
+                }
+                val status = connection.responseCode
+                if (status in 300..399) {
+                    val location = connection.getHeaderField("Location")
+                        ?: throw WebDavException("Redirect without Location")
+                    val next = URL(URL(url), location).toString()
+                    // Never follow HTTPS -> HTTP downgrade unless explicitly allowed
+                    validateWebDavUrl(next, config.allowHttp)
+                    // Keep credentials only on the same origin
+                    if (URL(url).host.equals(URL(next).host, ignoreCase = true) &&
+                        URL(url).port == URL(next).port
+                    ) {
+                        // keep authScheme
+                    } else {
+                        authScheme = null
+                        digestChallenge = null
+                    }
+                    drainQuietly(connection)
+                    connection.disconnect()
+                    url = next
+                    continue
+                }
+
+                val challenge = connection.getHeaderField("WWW-Authenticate")
+                if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                    drainQuietly(connection)
+                    connection.disconnect()
+                    if (challenge != null && challenge.startsWith("Digest", ignoreCase = true) &&
+                        authScheme != "Digest"
+                    ) {
+                        digestChallenge = parseDigestChallenge(challenge)
+                        authScheme = "Digest"
+                        continue
+                    }
+                    if (authScheme == null && config.username.isNotEmpty()) {
+                        authScheme = "Basic"
+                        continue
+                    }
+                    throw WebDavAuthException("Authentication failed (401)")
+                }
+                if (status == HttpURLConnection.HTTP_PRECON_FAILED ||
+                    status == HttpURLConnection.HTTP_CONFLICT
+                ) {
+                    drainQuietly(connection)
+                    connection.disconnect()
+                    throw WebDavConflictException("Remote database changed (HTTP $status)")
+                }
+                if (status == HttpURLConnection.HTTP_NOT_FOUND) {
+                    drainQuietly(connection)
+                    connection.disconnect()
+                    if (allowNotFound) return null
+                    throw WebDavNotFoundException("Remote file not found (404)")
+                }
+                if (status >= 400) {
+                    val message = try {
+                        String(readStream(connection.errorStream, MAX_ERROR_BODY.toLong()), Charsets.UTF_8).take(200)
+                    } catch (_: Exception) {
+                        ""
+                    }
+                    connection.disconnect()
+                    throw WebDavHttpException(status, message)
+                }
+
+                val etag = connection.getHeaderField("ETag")
+                val lastModified = connection.getHeaderFieldDate("Last-Modified", 0L)
+                val bytes = when (method) {
+                    "HEAD" -> ByteArray(0)
+                    else -> readStream(connection.inputStream, MAX_FILE_SIZE)
+                }
+                connection.disconnect()
+                return Response(bytes, etag, lastModified)
+            } catch (e: IOException) {
+                connection.disconnect()
+                if (e is WebDavException) throw e
+                throw WebDavException("WebDAV $method failed for $url: ${e.message}", e)
+            }
+        }
+        throw WebDavException("Too many redirects for $url")
+    }
+
+    private fun openConnection(url: String, method: String): HttpURLConnection {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.requestMethod = method
+        connection.connectTimeout = config.connectTimeoutMs
+        connection.readTimeout = config.readTimeoutMs
+        connection.useCaches = false
+        if (connection is HttpsURLConnection && config.allowSelfSignedTls) {
+            applyPermissiveTls(connection)
+        }
+        return connection
+    }
+
+    private fun applyPermissiveTls(connection: HttpsURLConnection) {
+        val trustManager = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val sslContext = SSLContext.getInstance("TLS")
+        sslContext.init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
+        connection.sslSocketFactory = sslContext.socketFactory
+        connection.hostnameVerifier = HostnameVerifier { _, _ -> true }
+    }
+
+    private fun basicAuth(): String {
+        val raw = "${config.username}:${config.password}".toByteArray(Charsets.UTF_8)
+        return "Basic " + android.util.Base64.encodeToString(raw, android.util.Base64.NO_WRAP)
+    }
+
+    private fun digestAuth(method: String, url: String, challenge: Map<String, String>): String {
+        val realm = challenge["realm"].orEmpty()
+        val nonce = challenge["nonce"].orEmpty()
+        val opaque = challenge["opaque"]
+        val algorithm = (challenge["algorithm"] ?: "MD5").uppercase(Locale.ROOT)
+        val qop = challenge["qop"]?.split(',')?.map { it.trim() }?.firstOrNull { it == "auth" }
+        val nc = String.format(Locale.ROOT, "%08x", digestNonceCount.incrementAndGet())
+        val cnonce = ByteArray(8).also { SecureRandom().nextBytes(it) }
+            .joinToString("") { "%02x".format(it) }
+        val uri = URL(url).let { it.file + if (it.query != null) "?${it.query}" else "" }
+
+        val hash = { s: String -> hash(s, algorithm) }
+        var ha1 = hash("${config.username}:$realm:${config.password}")
+        if (algorithm.endsWith("-SESS")) {
+            ha1 = hash("$ha1:$nonce:$cnonce")
+        }
+        val ha2 = hash("$method:$uri")
+        val response = if (qop != null) {
+            hash("$ha1:$nonce:$nc:$cnonce:$qop:$ha2")
+        } else {
+            hash("$ha1:$nonce:$ha2")
+        }
+        return buildString {
+            append("Digest username=\"${escape(config.username)}\"")
+            append(", realm=\"${escape(realm)}\"")
+            append(", nonce=\"${escape(nonce)}\"")
+            append(", uri=\"${escape(uri)}\"")
+            append(", response=\"$response\"")
+            append(", algorithm=$algorithm")
+            if (qop != null) append(", qop=$qop, nc=$nc, cnonce=\"$cnonce\"")
+            if (opaque != null) append(", opaque=\"${escape(opaque)}\"")
+        }
+    }
+
+    private fun hash(value: String, algorithm: String): String {
+        val alg = when {
+            algorithm.startsWith("SHA-256") -> "SHA-256"
+            algorithm.startsWith("SHA-512") -> "SHA-512"
+            else -> "MD5"
+        }
+        val digest = MessageDigest.getInstance(alg).digest(value.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun escape(value: String): String = value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+    private fun parseDigestChallenge(header: String): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        val content = header.removePrefix("Digest").trim()
+        var i = 0
+        while (i < content.length) {
+            while (i < content.length && (content[i] == ',' || content[i] == ' ')) i++
+            val eq = content.indexOf('=', i)
+            if (eq < 0) break
+            val key = content.substring(i, eq).trim().lowercase(Locale.ROOT)
+            var cursor = eq + 1
+            while (cursor < content.length && content[cursor] == ' ') cursor++
+            val value = if (cursor < content.length && content[cursor] == '"') {
+                cursor++
+                val start = cursor
+                while (cursor < content.length) {
+                    if (content[cursor] == '\\') { cursor += 2; continue }
+                    if (content[cursor] == '"') break
+                    cursor++
+                }
+                content.substring(start, cursor).replace("\\\"", "\"").replace("\\\\", "\\")
+                    .also { if (cursor < content.length) cursor++ }
+            } else {
+                val start = cursor
+                while (cursor < content.length && content[cursor] != ',') cursor++
+                content.substring(start, cursor).trim()
+            }
+            if (key.isNotEmpty()) result[key] = value
+            i = cursor
+        }
+        return result
+    }
+
+    private fun drainQuietly(connection: HttpURLConnection) {
+        try {
+            readStream(connection.errorStream, MAX_ERROR_BODY.toLong())
+        } catch (_: Exception) {
+            // ignore
+        }
+    }
+
+    private fun readStream(input: InputStream, limit: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0L
+        input.use { stream ->
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > limit) throw WebDavException("Remote file exceeds size limit ($limit bytes)")
+                out.write(buffer, 0, read)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    companion object {
+        private const val MAX_REDIRECTS = 5
+        private const val MAX_FILE_SIZE = 128L * 1024 * 1024
+        private const val MAX_ERROR_BODY = 1024
+    }
+}

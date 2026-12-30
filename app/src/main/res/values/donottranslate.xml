@@ -512,4 +512,6 @@
         <item translatable="false">@string/extended_ASCII</item>
     </string-array>
 
+    <string name="settings_webdav_key" translatable="false">settings_webdav_key</string>
+
 </resources>
