@@ -42,12 +42,34 @@ fun Uri.webDavRemotePath(): String {
     return normalized
 }
 
+/**
+ * Percent-encodes only non-ASCII characters in a URL while preserving existing
+ * percent-escapes. Fixes IllegalArgumentException on non-ASCII WebDAV URLs
+ * (Keepass2Android issue #3030).
+ */
+fun normalizeWebDavBaseUrl(raw: String): String {
+    val trimmed = raw.trim().trimEnd('/')
+    return buildString {
+        val bytes = trimmed.toByteArray(Charsets.UTF_8)
+        var i = 0
+        while (i < bytes.size) {
+            val v = bytes[i].toInt() and 0xFF
+            if (v > 127) {
+                append("%%%02X".format(v))
+            } else {
+                append(v.toChar())
+            }
+            i++
+        }
+    }
+}
+
 /** Joins a WebDAV base URL with an encoded remote path. */
 fun WebDavConfig.resolveRemoteUrl(remotePath: String): String {
     require(baseUrl.startsWith("https://") || (allowHttp && baseUrl.startsWith("http://"))) {
         "WebDAV URL must use HTTPS (or explicitly enable HTTP)"
     }
-    val base = baseUrl.trimEnd('/')
+    val base = normalizeWebDavBaseUrl(baseUrl)
     val encodedSegments = normalizeRemotePath(remotePath)
         .split('/')
         .filter { it.isNotEmpty() && it != "." && it != ".." }

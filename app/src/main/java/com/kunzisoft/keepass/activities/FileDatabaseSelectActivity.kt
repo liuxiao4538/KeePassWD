@@ -65,9 +65,9 @@ import com.kunzisoft.keepass.model.SearchInfo
 import com.kunzisoft.keepass.services.DatabaseTaskNotificationService.Companion.ACTION_DATABASE_CREATE_TASK
 import com.kunzisoft.keepass.services.DatabaseTaskNotificationService.Companion.ACTION_DATABASE_LOAD_TASK
 import com.kunzisoft.keepass.settings.PreferencesUtil
+import com.kunzisoft.keepass.settings.WebDavFileBrowserActivity
 import com.kunzisoft.keepass.settings.WebDavSettingsActivity
 import com.kunzisoft.keepass.webdav.WebDavConfigStore
-import com.kunzisoft.keepass.webdav.buildWebDavUri
 import com.kunzisoft.keepass.tasks.ActionRunnable
 import com.kunzisoft.keepass.utils.AppUtil.isContributingUser
 import com.kunzisoft.keepass.utils.DexUtil
@@ -158,13 +158,13 @@ class FileDatabaseSelectActivity : DatabaseModeActivity() {
             if (config.baseUrl.isEmpty()) {
                 startActivity(Intent(this, WebDavSettingsActivity::class.java))
             } else {
-                try {
-                    launchMainCredentialActivityWithPath(
-                        buildWebDavUri(config.id, config.defaultPath)
-                    )
-                } catch (e: Exception) {
-                    Snackbar.make(coordinatorLayout, e.message ?: getString(R.string.webdav_need_config), Snackbar.LENGTH_LONG).asError().show()
+                val startingFolder = config.defaultPath.trim().trimStart('/').let { path ->
+                    when {
+                        path.isEmpty() || path.endsWith('/') -> path.trimEnd('/')
+                        else -> path.substringBeforeLast('/')
+                    }
                 }
+                WebDavFileBrowserActivity.launch(this, startingFolder)
             }
         }
         findViewById<View>(R.id.webdav_database_button)?.setOnLongClickListener {

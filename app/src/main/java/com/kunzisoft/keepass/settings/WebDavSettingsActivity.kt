@@ -8,11 +8,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.kunzisoft.keepass.R
-import com.kunzisoft.keepass.activities.MainCredentialActivity
 import com.kunzisoft.keepass.webdav.WebDavConfig
 import com.kunzisoft.keepass.webdav.WebDavConfigStore
 import com.kunzisoft.keepass.webdav.WebDavSyncManager
-import com.kunzisoft.keepass.webdav.buildWebDavUri
 import java.util.concurrent.Executors
 
 class WebDavSettingsActivity : AppCompatActivity() {
@@ -51,7 +49,7 @@ class WebDavSettingsActivity : AppCompatActivity() {
             saveConfig()
             Toast.makeText(this, R.string.webdav_saved, Toast.LENGTH_SHORT).show()
         }
-        findViewById<Button>(R.id.webdav_open_button).setOnClickListener { saveAndOpen() }
+        findViewById<Button>(R.id.webdav_open_button).setOnClickListener { saveAndBrowse() }
     }
 
     override fun onDestroy() {
@@ -97,19 +95,19 @@ class WebDavSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun saveAndOpen() {
+    private fun saveAndBrowse() {
         val config = try {
             saveConfig()
         } catch (_: IllegalArgumentException) {
             return
         }
-        val uri = buildWebDavUri(config.id, config.defaultPath)
-        MainCredentialActivity.launch(
-            activity = this,
-            databaseFile = uri,
-            keyFile = null,
-            hardwareKey = null
-        )
+        val startingFolder = config.defaultPath.trim().trimStart('/').let { path ->
+            when {
+                path.isEmpty() || path.endsWith('/') -> path.trimEnd('/')
+                else -> path.substringBeforeLast('/')
+            }
+        }
+        WebDavFileBrowserActivity.launch(this, startingFolder)
         finish()
     }
 }

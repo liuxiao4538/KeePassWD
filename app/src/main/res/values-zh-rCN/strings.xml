@@ -792,15 +792,24 @@
     <string name="webdav_server_url">WebDAV 目录 URL</string>
     <string name="webdav_username">用户名</string>
     <string name="webdav_password">密码 / 应用专用令牌</string>
-    <string name="webdav_remote_path">数据库文件路径</string>
+    <string name="webdav_remote_path">起始目录（可选，留空为根目录）</string>
     <string name="webdav_allow_http">允许明文 HTTP（仅限局域网）</string>
     <string name="webdav_allow_self_signed">允许自签名 TLS 证书</string>
     <string name="webdav_test_connection">测试连接</string>
     <string name="webdav_save">保存设置</string>
-    <string name="webdav_save_and_open">保存并打开数据库</string>
+    <string name="webdav_save_and_browse">保存并选择数据库</string>
     <string name="webdav_open_button">WebDAV</string>
     <string name="webdav_settings_title">WebDAV 设置</string>
     <string name="webdav_saved">WebDAV 设置已保存</string>
     <string name="webdav_need_config">请先配置 WebDAV 服务器</string>
     <string name="webdav_testing">正在测试 WebDAV 连接…</string>
+    <string name="webdav_browser_title">WebDAV 文件</string>
+    <string name="webdav_browser_refresh">刷新</string>
+    <string name="webdav_browser_settings">服务器设置</string>
+    <string name="webdav_browser_parent">返回上级</string>
+    <string name="webdav_browser_loading">正在读取目录…</string>
+    <string name="webdav_browser_empty">此目录为空</string>
+    <string name="webdav_browser_no_database">此目录中没有 .kdbx 密码库</string>
+    <string name="webdav_browser_select_hint">请选择 .kdbx 密码库打开</string>
+    <string name="webdav_browser_error">无法读取目录</string>
 </resources>

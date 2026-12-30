@@ -5,12 +5,19 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.ProtocolException
 import java.net.URL
+import java.net.URLDecoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import javax.net.ssl.HostnameVerifier
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
@@ -24,19 +31,46 @@ class WebDavClient(private val config: WebDavConfig) {
 
     data class Response(val bytes: ByteArray, val etag: String?, val lastModified: Long)
 
+    data class Entry(
+        val name: String,
+        val remotePath: String,
+        val isDirectory: Boolean,
+        val size: Long?,
+        val lastModified: Long?,
+        val etag: String?
+    )
+
     private val digestNonceCount = java.util.concurrent.atomic.AtomicInteger(0)
 
     fun get(url: String): Response = execute("GET", url, null, null, allowNotFound = false)!!
 
     fun head(url: String): Response? = execute("HEAD", url, null, null, allowNotFound = true)
 
+    /** Lists immediate children of a WebDAV collection using PROPFIND Depth: 1. */
+    fun propfind(url: String): List<Entry> {
+        require(url.endsWith("/")) { "PROPFIND URL must end with '/': $url" }
+        val response = execute(
+            method = "PROPFIND",
+            initialUrl = url,
+            body = PROPFIND_BODY.toByteArray(Charsets.UTF_8),
+            expectedETag = null,
+            allowNotFound = false,
+            depth = 1,
+            contentType = "application/xml; charset=utf-8"
+        )!!
+        return parsePropfind(response.bytes, url)
+    }
+
     /**
      * Uploads bytes with ETag preconditions:
      * - expectedETag == null -> If-None-Match: * (create only, never overwrite)
-     * - expectedETag != null -> If-Match: <etag> (overwrite only if unchanged)
+     * - expectedETag != null -> If-Match: "<etag>" (or If-Unmodified-Since for lastmod fallback)
      * Returns the new ETag, if the server provided one.
      */
     fun put(url: String, bytes: ByteArray, expectedETag: String?): String? {
+        // Never write an empty ciphertext: a truncated/0-byte upload is the primary
+        // cause of unrecoverable KDBX corruption on unreliable WebDAV servers.
+        require(bytes.isNotEmpty()) { "Refusing to upload an empty database" }
         val response = execute("PUT", url, bytes, expectedETag, allowNotFound = false)
         return response?.etag
     }
@@ -46,7 +80,9 @@ class WebDavClient(private val config: WebDavConfig) {
         initialUrl: String,
         body: ByteArray?,
         expectedETag: String?,
-        allowNotFound: Boolean
+        allowNotFound: Boolean,
+        depth: Int? = null,
+        contentType: String = "application/octet-stream"
     ): Response? {
         validateWebDavUrl(initialUrl, config.allowHttp)
         var url = initialUrl
@@ -56,17 +92,31 @@ class WebDavClient(private val config: WebDavConfig) {
         for (redirectCount in 0..MAX_REDIRECTS) {
             val connection = openConnection(url, method)
             connection.setRequestProperty("Accept-Encoding", "identity")
+            depth?.let { connection.setRequestProperty("Depth", it.toString()) }
             if (expectedETag != null && method == "PUT") {
-                // RFC 7232: entity-tags must be quoted; strip the weak prefix for strong comparison.
-                val strongTag = expectedETag.removePrefix("W/").trim('"')
-                connection.setRequestProperty("If-Match", "\"$strongTag\"")
+                if (expectedETag.startsWith(LASTMOD_PREFIX)) {
+                    // Servers that omit ETag: fall back to RFC 7232 date-based precondition.
+                    val millis = expectedETag.removePrefix(LASTMOD_PREFIX).toLongOrNull()
+                    if (millis != null) {
+                        connection.setRequestProperty(
+                            "If-Unmodified-Since",
+                            SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).apply {
+                                timeZone = TimeZone.getTimeZone("GMT")
+                            }.format(Date(millis))
+                        )
+                    }
+                } else {
+                    // RFC 7232: entity-tags must be quoted; strip weak prefix for strong comparison.
+                    val strongTag = expectedETag.removePrefix("W/").trim('"')
+                    connection.setRequestProperty("If-Match", "\"$strongTag\"")
+                }
             } else if (method == "PUT") {
                 connection.setRequestProperty("If-None-Match", "*")
             }
             if (body != null) {
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(body.size)
-                connection.setRequestProperty("Content-Type", "application/octet-stream")
+                connection.setRequestProperty("Content-Type", contentType)
             }
             when (authScheme) {
                 "Basic" -> connection.setRequestProperty("Authorization", basicAuth())
@@ -149,6 +199,9 @@ class WebDavClient(private val config: WebDavConfig) {
                     else -> readStream(connection.inputStream, MAX_FILE_SIZE)
                 }
                 connection.disconnect()
+                if (method == "GET" && bytes.isEmpty()) {
+                    throw WebDavException("Empty response from server for $url")
+                }
                 return Response(bytes, etag, lastModified)
             } catch (e: IOException) {
                 connection.disconnect()
@@ -162,7 +215,7 @@ class WebDavClient(private val config: WebDavConfig) {
     private fun openConnection(url: String, method: String): HttpURLConnection {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false
-        connection.requestMethod = method
+        setRequestMethod(connection, method)
         connection.connectTimeout = config.connectTimeoutMs
         connection.readTimeout = config.readTimeoutMs
         connection.useCaches = false
@@ -170,6 +223,31 @@ class WebDavClient(private val config: WebDavConfig) {
             applyPermissiveTls(connection)
         }
         return connection
+    }
+
+    /**
+     * Desktop JDK HttpURLConnection whitelists only GET/POST/HEAD/OPTIONS/PUT/DELETE/TRACE
+     * and rejects WebDAV methods such as PROPFIND. Android's OkHttp-backed implementation
+     * accepts arbitrary verbs, so the reflective fallback only kicks in on JVM runtimes
+     * (unit tests / desktop tooling).
+     */
+    private fun setRequestMethod(connection: HttpURLConnection, method: String) {
+        try {
+            connection.requestMethod = method
+            return
+        } catch (e: ProtocolException) {
+            var clazz: Class<*>? = connection.javaClass
+            while (clazz != null) {
+                val field = runCatching { clazz.getDeclaredField("method") }.getOrNull()
+                if (field != null && field.type == String::class.java) {
+                    field.isAccessible = true
+                    field.set(connection, method)
+                    return
+                }
+                clazz = clazz.superclass
+            }
+            throw e
+        }
     }
 
     private fun applyPermissiveTls(connection: HttpsURLConnection) {
@@ -267,6 +345,116 @@ class WebDavClient(private val config: WebDavConfig) {
         return result
     }
 
+    /**
+     * RFC 4918 multistatus parser. Ignores DTDs and external entities to prevent XXE.
+     */
+    private fun parsePropfind(xml: ByteArray, directoryUrl: String): List<Entry> {
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            try {
+                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+                setFeature("http://xml.org/sax/features/external-general-entities", false)
+                setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+                setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+            } catch (_: Exception) {
+                // Parser may not support all features; disallow-doctype-decl is the critical one
+            }
+            setExpandEntityReferences(false)
+        }
+        val doc = factory.newDocumentBuilder().parse(xml.inputStream())
+        val responses = doc.getElementsByTagNameNS("DAV:", "response")
+        val basePath = runCatching { URL(directoryUrl).path }.getOrNull()?.trimEnd('/').orEmpty() + "/"
+        val entries = mutableListOf<Entry>()
+
+        for (i in 0 until responses.length) {
+            val response = responses.item(i) as? Element ?: continue
+            val href = directChildText(response, "href") ?: continue
+            val rawPath = try {
+                URL(URL(directoryUrl), href).path
+            } catch (_: Exception) {
+                href.substringBefore('?')
+            }
+            val decoded = try {
+                URLDecoder.decode(rawPath, "UTF-8")
+            } catch (_: Exception) {
+                rawPath
+            }
+            val relative = when {
+                decoded.startsWith(basePath, ignoreCase = true) -> decoded.substring(basePath.length)
+                else -> decoded.substringAfterLast('/')
+            }.trim('/')
+            if (relative.isEmpty() || relative.contains("..")) continue
+
+            val isDirectory = hasCollection(response)
+            val size = propText(response, "getcontentlength")?.toLongOrNull()
+            val etag = propText(response, "getetag")
+            val lastModRaw = propText(response, "getlastmodified")
+            val lastModified = parseHttpDate(lastModRaw)
+            val name = relative.substringAfterLast('/')
+            entries.add(Entry(name, relative + if (isDirectory) "/" else "", isDirectory, size, lastModified, etag))
+        }
+        return entries.sortedWith(compareBy<Entry> { !it.isDirectory }.thenBy { it.name.lowercase(Locale.ROOT) })
+    }
+
+    /** Reads a direct child of d:response (e.g. d:href). */
+    private fun directChildText(parent: Element, localName: String): String? {
+        val nodes = parent.getElementsByTagNameNS("DAV:", localName)
+        for (i in 0 until nodes.length) {
+            val node = nodes.item(i) ?: continue
+            if (node.parentNode === parent) return node.textContent?.trim()?.ifEmpty { null }
+        }
+        return null
+    }
+
+    /**
+     * Reads a DAV property from d:response/d:propstat/d:prop.
+     * Servers may return multiple propstat blocks (200 OK and 404 Not Found),
+     * so scan all of them and use the first property that carries a value.
+     */
+    private fun propText(response: Element, localName: String): String? {
+        val props = response.getElementsByTagNameNS("DAV:", "prop")
+        for (i in 0 until props.length) {
+            val prop = props.item(i) as? Element ?: continue
+            val nodes = prop.getElementsByTagNameNS("DAV:", localName)
+            for (j in 0 until nodes.length) {
+                val node = nodes.item(j) ?: continue
+                if (node.parentNode === prop) {
+                    val text = node.textContent?.trim()?.ifEmpty { null }
+                    if (text != null) return text
+                }
+            }
+        }
+        return null
+    }
+
+    private fun hasCollection(response: Element): Boolean {
+        val types = response.getElementsByTagNameNS("DAV:", "resourcetype")
+        for (i in 0 until types.length) {
+            val type = types.item(i) as? Element ?: continue
+            if (type.getElementsByTagNameNS("DAV:", "collection").length > 0) return true
+        }
+        return false
+    }
+
+    private fun parseHttpDate(value: String?): Long? {
+        if (value.isNullOrBlank()) return null
+        val formats = listOf(
+            "EEE, dd MMM yyyy HH:mm:ss 'GMT'",
+            "EEE, dd-MMM-yy HH:mm:ss 'GMT'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        )
+        for (pattern in formats) {
+            try {
+                return SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("GMT")
+                }.parse(value)?.time
+            } catch (_: Exception) {
+                // try next format
+            }
+        }
+        return null
+    }
+
     private fun drainQuietly(connection: HttpURLConnection) {
         try {
             readStream(connection.errorStream, MAX_ERROR_BODY.toLong())
@@ -292,8 +480,14 @@ class WebDavClient(private val config: WebDavConfig) {
     }
 
     companion object {
+        const val LASTMOD_PREFIX = "lastmod:"
         private const val MAX_REDIRECTS = 5
         private const val MAX_FILE_SIZE = 128L * 1024 * 1024
         private const val MAX_ERROR_BODY = 1024
+        private const val PROPFIND_BODY =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+                "<d:propfind xmlns:d=\"DAV:\"><d:prop>" +
+                "<d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/>" +
+                "</d:prop></d:propfind>"
     }
 }

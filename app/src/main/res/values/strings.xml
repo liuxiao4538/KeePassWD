@@ -826,15 +826,24 @@
     <string name="webdav_server_url">WebDAV directory URL</string>
     <string name="webdav_username">Username</string>
     <string name="webdav_password">Password / app token</string>
-    <string name="webdav_remote_path">Database file path</string>
+    <string name="webdav_remote_path">Starting folder (optional)</string>
     <string name="webdav_allow_http">Allow plain HTTP (LAN only)</string>
     <string name="webdav_allow_self_signed">Allow self-signed TLS certificate</string>
     <string name="webdav_test_connection">Test connection</string>
     <string name="webdav_save">Save settings</string>
-    <string name="webdav_save_and_open">Save and open database</string>
+    <string name="webdav_save_and_browse">Save and browse databases</string>
     <string name="webdav_open_button">WebDAV</string>
     <string name="webdav_settings_title">WebDAV settings</string>
     <string name="webdav_saved">WebDAV settings saved</string>
     <string name="webdav_need_config">Configure the WebDAV server first</string>
     <string name="webdav_testing">Testing WebDAV connection…</string>
+    <string name="webdav_browser_title">WebDAV files</string>
+    <string name="webdav_browser_refresh">Refresh</string>
+    <string name="webdav_browser_settings">Settings</string>
+    <string name="webdav_browser_parent">Up one level</string>
+    <string name="webdav_browser_loading">Loading directory…</string>
+    <string name="webdav_browser_empty">No files or folders in this directory</string>
+    <string name="webdav_browser_no_database">No .kdbx database in this directory</string>
+    <string name="webdav_browser_select_hint">Select a .kdbx database to open</string>
+    <string name="webdav_browser_error">Unable to list directory</string>
 </resources>

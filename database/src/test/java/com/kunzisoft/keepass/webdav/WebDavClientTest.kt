@@ -68,6 +68,7 @@ class WebDavClientTest {
                     val (status, respHeaders, respBody) = handler(method, path, headers, body.toByteArray())
                     val reason = when (status) {
                         200 -> "OK"
+                        207 -> "Multi-Status"
                         204 -> "No Content"
                         401 -> "Unauthorized"
                         404 -> "Not Found"
@@ -255,6 +256,96 @@ class WebDavClientTest {
         assertThrows(IllegalArgumentException::class.java) {
             buildWebDavUri("default", "../secret.kdbx")
         }
+    }
+
+    @Test
+    fun propfindListsDirectoriesAndDatabases() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <d:multistatus xmlns:d="DAV:">
+              <d:response>
+                <d:href>/dav/</d:href>
+                <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+              </d:response>
+              <d:response>
+                <d:href>/dav/Sub%20Folder/</d:href>
+                <d:propstat><d:prop>
+                  <d:resourcetype><d:collection/></d:resourcetype>
+                  <d:getlastmodified>Tue, 10 Jun 2025 10:00:00 GMT</d:getlastmodified>
+                </d:prop></d:propstat>
+              </d:response>
+              <d:response>
+                <d:href>/dav/My%20Passwords.kdbx</d:href>
+                <d:propstat><d:prop>
+                  <d:resourcetype/>
+                  <d:getcontentlength>4096</d:getcontentlength>
+                  <d:getetag>"etag-7"</d:getetag>
+                  <d:getlastmodified>Tue, 10 Jun 2025 11:00:00 GMT</d:getlastmodified>
+                </d:prop></d:propstat>
+              </d:response>
+            </d:multistatus>
+        """.trimIndent()
+        val headersSeen = AtomicReference<Map<String, String>>(emptyMap())
+        val http = MiniHttpServer { method, path, headers, _ ->
+            headersSeen.set(headers)
+            if (method == "PROPFIND" && path == "/dav/") {
+                Triple(207, emptyMap(), xml.toByteArray(Charsets.UTF_8))
+            } else {
+                Triple(404, emptyMap(), ByteArray(0))
+            }
+        }
+        try {
+            val client = WebDavClient(config("http://127.0.0.1:${http.port}/dav/vault.kdbx"))
+            val entries = client.propfind("http://127.0.0.1:${http.port}/dav/")
+            assertEquals("1", headersSeen.get()["depth"])
+            assertEquals(2, entries.size)
+            assertEquals("Sub Folder", entries[0].name)
+            assertEquals(true, entries[0].isDirectory)
+            assertEquals("Sub Folder/", entries[0].remotePath)
+            assertEquals("My Passwords.kdbx", entries[1].name)
+            assertEquals(false, entries[1].isDirectory)
+            assertEquals(4096L, entries[1].size)
+            assertEquals("\"etag-7\"", entries[1].etag)
+        } finally {
+            http.close()
+        }
+    }
+
+    @Test
+    fun refusesEmptyUploadAndUsesLastModifiedPrecondition() {
+        val seenHeaders = AtomicReference<Map<String, String>>(emptyMap())
+        val http = MiniHttpServer { method, _, headers, body ->
+            seenHeaders.set(headers)
+            if (method == "PUT" && body.isEmpty()) Triple(400, emptyMap(), ByteArray(0))
+            else Triple(204, mapOf("Last-Modified" to "Tue, 10 Jun 2025 11:00:00 GMT"), ByteArray(0))
+        }
+        try {
+            val client = WebDavClient(config("http://127.0.0.1:${http.port}/dav/vault.kdbx"))
+            assertThrows(IllegalArgumentException::class.java) {
+                client.put("http://127.0.0.1:${http.port}/dav/vault.kdbx", ByteArray(0), null)
+            }
+            val lastModifiedMillis = java.text.SimpleDateFormat(
+                "EEE, dd MMM yyyy HH:mm:ss 'GMT'", java.util.Locale.US
+            ).apply { timeZone = java.util.TimeZone.getTimeZone("GMT") }
+                .parse("Tue, 10 Jun 2025 11:00:00 GMT")!!.time
+            client.put(
+                "http://127.0.0.1:${http.port}/dav/vault.kdbx",
+                "vault-v2".toByteArray(),
+                "${WebDavClient.LASTMOD_PREFIX}$lastModifiedMillis"
+            )
+            assertEquals("Tue, 10 Jun 2025 11:00:00 GMT", seenHeaders.get()["if-unmodified-since"])
+        } finally {
+            http.close()
+        }
+    }
+
+    @Test
+    fun nonAsciiBaseUrlIsPercentEncoded() {
+        val cfg = WebDavConfig(baseUrl = "https://dav.example.com/中文目录/", allowHttp = false)
+        assertEquals(
+            "https://dav.example.com/%E4%B8%AD%E6%96%87%E7%9B%AE%E5%BD%95/My%20Vault.kdbx",
+            cfg.resolveRemoteUrl("My Vault.kdbx")
+        )
     }
 
     private fun md5(value: String): String {

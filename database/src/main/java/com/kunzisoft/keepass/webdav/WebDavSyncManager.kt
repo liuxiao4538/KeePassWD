@@ -69,13 +69,36 @@ object WebDavSyncManager {
         if (etag.isNullOrEmpty()) file.delete() else writeAtomically(file, etag.toByteArray(Charsets.UTF_8))
     }
 
+    private fun effectiveETag(etag: String?, lastModified: Long): String? =
+        etag ?: lastModified.takeIf { it > 0 }?.let { "${WebDavClient.LASTMOD_PREFIX}$it" }
+
+    /** Lists entries of a remote collection for the WebDAV file browser. */
+    fun listDirectory(config: WebDavConfig, remotePath: String): List<WebDavClient.Entry> {
+        val base = normalizeWebDavBaseUrl(config.baseUrl)
+        val normalized = normalizeRemotePath(remotePath).trim('/')
+        val dirUrl = if (normalized.isEmpty()) "$base/" else "$base/${Uri.encode(normalized)}/"
+        return WebDavClient(config).propfind(dirUrl)
+    }
+
+    /** Ensures a local cache exists for a selected remote file (used by FileDatabaseInfo). */
+    fun ensureCached(uri: Uri): File {
+        val r = resolve(uri)
+        if (r.cacheFile.isFile) return r.cacheFile
+        return try {
+            openInputStream(uri).use { /* download populates cache */ }
+            r.cacheFile
+        } catch (_: Exception) {
+            r.cacheFile
+        }
+    }
+
     fun openInputStream(uri: Uri): InputStream {
         val r = resolve(uri)
         val client = WebDavClient(r.config)
         val storedETag = getStoredETag(uri)
         try {
             val remoteETag = try {
-                client.head(r.remoteUrl)?.etag
+                client.head(r.remoteUrl)?.let { effectiveETag(it.etag, it.lastModified) }
             } catch (_: WebDavException) {
                 null // some servers reject HEAD; fall through to GET
             }
@@ -84,7 +107,7 @@ object WebDavSyncManager {
             }
             val response = client.get(r.remoteUrl)
             writeAtomically(r.cacheFile, response.bytes)
-            storeETag(r.cacheFile, response.etag)
+            storeETag(r.cacheFile, effectiveETag(response.etag, response.lastModified))
             return FileInputStream(r.cacheFile)
         } catch (e: WebDavNotFoundException) {
             r.cacheFile.delete()
@@ -141,6 +164,7 @@ object WebDavSyncManager {
         repeat(MAX_MERGE_ATTEMPTS) { attempt ->
             try {
                 val newETag = client.put(r.remoteUrl, candidate, expectedETag)
+                    ?: client.head(r.remoteUrl)?.let { effectiveETag(it.etag, it.lastModified) }
                 writeAtomically(r.cacheFile, candidate)
                 storeETag(r.cacheFile, newETag)
                 return
@@ -150,7 +174,7 @@ object WebDavSyncManager {
                     throw e
                 }
                 val remote = client.get(r.remoteUrl)
-                expectedETag = remote.etag
+                expectedETag = effectiveETag(remote.etag, remote.lastModified)
                 candidate = mergeRemote(remote.bytes)
             }
         }
@@ -174,11 +198,9 @@ object WebDavSyncManager {
     }
 
     fun testConnection(config: WebDavConfig, remotePath: String): String {
-        validateWebDavUrl(config.baseUrl, config.allowHttp)
-        val url = config.resolveRemoteUrl(remotePath)
-        val client = WebDavClient(config)
-        val response = client.get(url)
-        return "OK (${response.bytes.size} bytes, ETag=${response.etag ?: "none"})"
+        val entries = listDirectory(config, remotePath.substringBeforeLast('/'))
+        val kdbxCount = entries.count { !it.isDirectory && it.name.endsWith(".kdbx", ignoreCase = true) }
+        return "OK (${entries.size} items, $kdbxCount .kdbx)"
     }
 
     fun clearCache(configId: String) {

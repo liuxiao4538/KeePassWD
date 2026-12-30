@@ -197,6 +197,10 @@
             android:exported="false"
             android:label="@string/webdav_settings_title" />
         <activity
+            android:name="com.kunzisoft.keepass.settings.WebDavFileBrowserActivity"
+            android:exported="false"
+            android:label="@string/webdav_browser_title" />
+        <activity
             android:name="com.kunzisoft.keepass.settings.DeviceUnlockSettingsActivity"
             android:exported="false" />
         <activity

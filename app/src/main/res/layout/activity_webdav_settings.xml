@@ -76,7 +76,7 @@
             android:id="@+id/webdav_open_button"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/webdav_save_and_open" />
+            android:text="@string/webdav_save_and_browse" />
 
         <TextView
             android:id="@+id/webdav_status_text"

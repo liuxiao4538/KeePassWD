@@ -50,7 +50,7 @@ object UriUtil {
                     DocumentFile.fromSingleUri(context, this)
                 }
                 this.withWebDavScheme() -> {
-                    DocumentFile.fromFile(WebDavSyncManager.cachedFile(this))
+                    DocumentFile.fromFile(WebDavSyncManager.ensureCached(this))
                 }
                 else -> {
                     Log.e("FileData", "Content scheme not known")
