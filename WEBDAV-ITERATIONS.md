@@ -1,0 +1,95 @@
+# WebDAV 内置同步 · Fork 迭代与变更说明
+
+> 本文件记录 `liuxiao4538/KeePassDX` 相对上游 `4.6.3` 的 WebDAV 迭代。按**新增（Add）/ 修改（Change）/ 删除（Remove）/ 修复（Fix）**分类，便于逐版回溯。设计依据与外部故障案例见 Obsidian 资料库 `KeePassDX-WebDAV-研究.obsidian`（入口 `[[00-总览与结论]]`）。
+
+## 一、迭代总览
+
+| 版本 | Commit | 主题 | 测试 | 产物 |
+|---|---|---|---|---|
+| `4.6.3-webdav-test1` | `72bc8d7` | 首次内置 WebDAV 同步层（ETag 条件写、冲突合并） | 117 项单元测试通过 | [Release test1](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test1) |
+| `4.6.3-webdav-test2` | `e91eb02` | PROPFIND 目录浏览器与文件选择，修复严重交互缺陷 | 120 项单元测试通过 | [Release test2](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test2) |
+| `4.6.3-webdav-test2` (docs) | 本提交 | 补齐仓库迭代与增删修改说明 | — | `WEBDAV-ITERATIONS.md`、`CHANGELOG` |
+
+---
+
+## 二、`4.6.3-webdav-test2`（当前版本）
+
+### 新增（Add）
+
+| 内容 | 文件 | 说明 |
+|---|---|---|
+| WebDAV 目录浏览器 | `WebDavFileBrowserActivity.kt`、`activity_webdav_browser.xml`、`item_webdav_file.xml` | 配置后列出服务器真实目录与 `.kdbx`/`.kdb` 文件，支持进入子目录、返回上级、刷新、设置入口、显示大小与修改时间 |
+| `PROPFIND Depth: 1` 协议支持 | `WebDavClient.kt`、`WebDavClientTest.kt` | 解析 RFC 4918 `multistatus`，从 `d:propstat/d:prop` 读取 `resourcetype`、`getcontentlength`、`getlastmodified`、`getetag`；目录优先排序；禁用 DTD/外部实体防 XXE |
+| `WebDavSyncManager.listDirectory()` | `WebDavSyncManager.kt` | 拼接目录 URL 并调用 `propfind`，供浏览器与「测试连接」共用 |
+| `WebDavSyncManager.ensureCached()` | `WebDavSyncManager.kt` | 首次打开时确保下载缓存，避免主凭证页误判「文件失效」 |
+| `effectiveETag()` | `WebDavSyncManager.kt` | ETag 优先，无 ETag 时以 `Last-Modified` 作为 `lastmod:` 回退标识 |
+| 3 项协议单元测试 | `WebDavClientTest.kt` | `propfindListsDirectoriesAndDatabases`、`refusesEmptyUploadAndUsesLastModifiedPrecondition`、`nonAsciiBaseUrlIsPercentEncoded` |
+| JVM 测试开放参数 | `database/build.gradle.kts` | `--add-opens=java.base/java.net=ALL-UNNAMED`，仅影响桌面 JDK 单元测试；Android OkHttp 原生支持 `PROPFIND` |
+
+### 修改（Change）
+
+| 问题 | 修改前 | 修改后 | 文件 |
+|---|---|---|---|
+| 配置后无法选择远端文件 | `saveAndOpen()` 拼 `defaultPath` 直接进 `MainCredentialActivity` | `saveAndBrowse()` 进入 `WebDavFileBrowserActivity` | `WebDavSettingsActivity.kt` |
+| 首页 WebDAV 按钮直开固定路径 | `launchMainCredentialActivityWithPath(...)` | 进入文件浏览器（长按仍进设置） | `FileDatabaseSelectActivity.kt` |
+| `defaultPath` 语义误导 | 被当作固定数据库文件路径（默认 `Passwords.kdbx`） | 改为可选的「起始目录」，只决定浏览器初始目录 | `strings.xml`、`values-zh-rCN/strings.xml`、`WebDavSettingsActivity.kt`、`WebDavFileBrowserActivity.kt` |
+| 「测试连接」只探测单文件 | `GET` 单个 `.kdbx` | `PROPFIND` 列目录，返回 `OK (N items, M .kdbx)` | `WebDavSyncManager.kt` |
+| 首次打开缓存判空 | `UriUtil.getDocumentFile()` 返回可能不存在的 `cachedFile()` | 调用 `ensureCached()` 自动下载 | `UriUtil.kt` |
+| 目录 URL 非 ASCII 字符 | 仅编码 `baseUrl` | 目录段逐段 `Uri.encode`，路径穿越防护保持 | `WebDavSyncManager.kt`、`WebDavUri.kt` |
+| PROPFIND 属性解析层级 | 只查 `d:response` 直接子节点，导致 `size`/`etag`/`lastModified` 为 `null` | 从 `d:propstat/d:prop` 读取属性，`d:href` 仍取 `d:response` 直接子节点 | `WebDavClient.kt` |
+| 桌面 JDK 拒绝 `PROPFIND` | `HttpURLConnection.setRequestMethod()` 抛 `ProtocolException` | `setRequestMethod()` 反射回退（仅 JVM 测试触发） | `WebDavClient.kt` |
+
+### 删除（Remove）
+
+| 删除项 | 删除原因 | 替代方案 | 文件 |
+|---|---|---|---|
+| 硬编码数据库路径直开逻辑 | 用户实测「配置完立刻跳首页、无法选择文件」；远端文件名不固定时必然失败 | `WebDavFileBrowserActivity` 目录浏览选择 | `WebDavSettingsActivity.kt`、`FileDatabaseSelectActivity.kt` |
+| `defaultPath` 作为「数据库文件路径」的语义与文案 | 与真实使用方式不符，造成用户把目录填成文件名 | 语义改为「起始目录（可选，留空为根目录）」 | `strings.xml`、`values-zh-rCN/strings.xml` |
+| `android.R.drawable.ic_menu_folder` / `ic_menu_save` / `ic_menu_view` 图标引用 | 这些 Android 系统资源不存在，导致编译失败 | 项目内 `ic_folder_white_24dp`、`ic_lock_database_white_32dp`、`ic_file_download_white_24dp` + 主题 `android:tint` | `WebDavFileBrowserActivity.kt`、`item_webdav_file.xml` |
+| 第一版 `WebDavClient` 单文件假设（仅 `GET`/`HEAD`/`PUT`） | 无法列出目录，无法验证真实文件是否存在 | 增加 `PROPFIND` 与 `Entry` 数据模型 | `WebDavClient.kt` |
+
+### 修复（Fix）
+
+1. **严重交互缺陷**：配置 WebDAV 后不再跳首页，可选择服务器中真实存在的 `.kdbx` 文件（用户反馈第一点）。
+2. **资源编译错误**：`Unresolved reference 'ic_menu_folder'`。
+3. **JVM 单测失败**：`Invalid HTTP method: PROPFIND`、`InaccessibleObjectException`、PROPFIND `size` 断言为 `null`。
+4. **首次打开误判只读**：未缓存文件被主凭证页当作「文件失效」。
+5. **浅色主题图标不可见**：白色 vector 图标加 `android:tint="?android:attr/textColorSecondary"`。
+
+---
+
+## 三、`4.6.3-webdav-test1`（初版）
+
+### 新增（Add）
+- `INTERNET` 权限与 WebDAV 设置页、首页入口、偏好设置入口（`AndroidManifest.xml`、`WebDavSettingsActivity.kt`、`MainPreferenceFragment.kt`、`preferences.xml`、`activity_file_selection.xml`）。
+- `database` 模块 5 个 WebDAV 类：`WebDavClient`（`GET`/`HEAD`/`PUT`、Basic/Digest、ETag CAS、重定向、严格 TLS）、`WebDavConfig`（Keystore AES-GCM 密码加密）、`WebDavUri`（`webdav://` 虚拟 URI）、`WebDavSyncManager`（缓存、离线回退、自动合并）、`WebDavException`。
+- `UriHelper` / `UriUtil` 的 `webdav://` 流桥接；`SaveDatabaseRunnable` 的冲突自动合并（`database.mergeData`）；`App.kt` 启动初始化。
+- 5 项协议单元测试 `WebDavClientTest.kt`。
+
+### 修改（Change）
+- `SaveDatabaseRunnable` 保存路径：WebDAV 密文先内存加密，再走 `uploadWithAutoMerge`，避免无条件覆盖。
+- `UriHelper.getUriInputStream()` / `getUriOutputStream()`：增加 `webdav://` 分支，复用上游 Load/Save/Merge 流程。
+
+### 删除（Remove）
+- 无上游功能删除；仅新增 fork 能力。
+
+### 修复（Fix）
+- 修复首轮 `If-Match` 未加引号与连接复用导致的 `Unexpected end of file from server`（`conditionalPutEnforcesEtag` 通过）。
+- 通过 `If-Match: "<etag>"`、`If-None-Match: *`、412/409 `WebDavConflictException`、0 字节上传/下载拒绝，规避外部案例中 K2A #3030 / #3116 / #3078 与 KeePassDX #1620 的 0 字节覆盖与 MOVE 事务失败。
+
+---
+
+## 四、文件级统计
+
+| 版本 | 文件数 | 新增行 | 删除行 |
+|---|---|---|---|
+| `4.6.3-webdav-test1` | 20 | +1349 | -11 |
+| `4.6.3-webdav-test2` | 15 | +708 | -40 |
+
+## 五、迭代约定
+
+后续每次改动遵循同一流程：
+1. 代码改动 + 单元测试：`:database:testDebugUnitTest :app:assembleLibreDebug` 全绿。
+2. 在本文件对应版本追加**新增 / 修改 / 删除 / 修复**四类条目，并在 `CHANGELOG` 顶部同步摘要。
+3. 提交推送到 `master`，发布带 APK 的预发布 Release，tag 与版本号一致。
+4. 真机验收结果补入 `05-测试与验收清单.md` 后再推进下一个版本号。

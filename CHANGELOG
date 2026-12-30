@@ -1,3 +1,19 @@
+KeePassDX-WebDAV(4.6.3-webdav-test2)
+ * Add WebDAV directory browser with PROPFIND Depth:1 (RFC 4918, XXE-safe) to pick real .kdbx/.kdb files
+ * Add listDirectory / ensureCached / effectiveETag and 3 protocol unit tests (120 tests pass)
+ * Change defaultPath from a fixed database file path to an optional starting folder
+ * Change WebDAV settings and home button to open the file browser instead of the credential page
+ * Change test connection to PROPFIND directory listing (OK (N items, M .kdbx))
+ * Remove hard-coded Passwords.kdbx launch and missing android.R.drawable.ic_menu_* references
+ * Fix PROPFIND property parsing from d:propstat/d:prop, JVM PROPFIND support, and first-open cache misdetection
+ * Docs: Add WEBDAV-ITERATIONS.md with full Add/Change/Remove/Fix breakdown
+
+KeePassDX-WebDAV(4.6.3-webdav-test1)
+ * Add built-in WebDAV sync layer (webdav:// URI, GET/HEAD/PUT, Basic/Digest, ETag CAS, cached fallback, Keystore-encrypted password)
+ * Add INTERNET permission, WebDAV settings and home entry, 5 protocol unit tests
+ * Change SaveDatabaseRunnable to use conditional writes and KDBX mergeData on conflict
+ * Fix unquoted If-Match and connection reuse fault; refuse 0-byte uploads and downloads
+
 KeePassDX(4.6.3)
  * Support Passkeys ES384 and ES512 #2850 (@yusei36)
  * Fix Passkey signature during manual selection #2857 #2858 (@miakh)
