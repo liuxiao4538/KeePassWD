@@ -49,7 +49,7 @@ jobs:
               "" \
               "请按 [UPSTREAM-SYNC.md](UPSTREAM-SYNC.md) 执行：" \
               '```bash' \
-              "bash scripts/sync-upstream.sh $LATEST" \
+              "bash tools/sync-upstream.sh $LATEST" \
               "ANDROID_HOME=/opt/android-sdk ./gradlew :database:testDebugUnitTest :app:assembleLibreDebug" \
               '```' \
               "" \

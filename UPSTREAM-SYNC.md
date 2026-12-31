@@ -36,7 +36,7 @@ git fetch upstream --tags
 git log --oneline master..upstream/master
 
 # 4. 在独立分支合并（脚本自动完成 2-4 并列出冲突）
-bash scripts/sync-upstream.sh 4.6.4   # 参数为上游新 tag；不带参数则用 upstream/master
+bash tools/sync-upstream.sh 4.6.4   # 参数为上游新 tag；不带参数则用 upstream/master
 
 # 5. 按「冲突热点与策略」解决冲突，不丢 WebDAV 补丁
 
