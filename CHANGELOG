@@ -1,3 +1,9 @@
+KeePassWD(4.6.3-webdav-test6)
+ * Fix WebDAV browser/settings title colliding with the status bar on targetSdk 36 edge-to-edge: reserve status bar, navigation bar and display cutout insets explicitly
+ * Change app label and all visible in-app names from KeePassDX to KeePassWD (app_name, app_name_part2, all localized strings, notification channel) to avoid clashing with upstream KeePassDX
+ * Keep upstream GPL copyright notices, upstream wiki URLs and internal key aliases unchanged
+ * Change versionCode (46306) and versionName (4.6.3-webdav-test6)
+
 KeePassDX-WebDAV(4.6.3-webdav-test5)
  * Fix HTTP 501 on PROPFIND: HttpURLConnection rewrites a PROPFIND request with a body to POST; switch WebDavClient transport to OkHttp 3.14.9 (exact verbs, HTTP/1.1, minSdk 19)
  * Fix HTTP 412 on conditional PUT against 坚果云: mirror the quoting style of the ETag received (opaque unquoted tags sent verbatim, RFC 7232 quoted tags quoted)

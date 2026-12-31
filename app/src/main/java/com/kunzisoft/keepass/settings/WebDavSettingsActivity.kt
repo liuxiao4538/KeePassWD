@@ -3,6 +3,7 @@ package com.kunzisoft.keepass.settings
 import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -10,6 +11,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.kunzisoft.keepass.R
 import com.kunzisoft.keepass.webdav.WebDavConfig
 import com.kunzisoft.keepass.webdav.WebDavConfigStore
@@ -37,6 +41,7 @@ class WebDavSettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_webdav_settings)
+        applyWebDavSystemBarsInsets(this)
 
         urlInput = findViewById(R.id.webdav_url_input)
         usernameInput = findViewById(R.id.webdav_username_input)
@@ -164,5 +169,33 @@ class WebDavSettingsActivity : AppCompatActivity() {
         } catch (e: Exception) {
             statusText.text = "${getString(R.string.webdav_browser_error)}: ${e.message}"
         }
+    }
+}
+
+/**
+ * targetSdk 36 enforces edge-to-edge. WebDAV screens have no Toolbar, so reserve
+ * status bar / navigation bar / cutout insets explicitly; otherwise the title
+ * collides with the system status bar.
+ */
+internal fun applyWebDavSystemBarsInsets(activity: AppCompatActivity) {
+    val content = activity.findViewById<View>(android.R.id.content) ?: return
+    WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+    val baseLeft = content.paddingLeft
+    val baseTop = content.paddingTop
+    val baseRight = content.paddingRight
+    val baseBottom = content.paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+        val bars = insets.getInsets(
+            WindowInsetsCompat.Type.statusBars()
+                or WindowInsetsCompat.Type.navigationBars()
+                or WindowInsetsCompat.Type.displayCutout()
+        )
+        view.setPadding(
+            baseLeft + bars.left,
+            baseTop + bars.top,
+            baseRight + bars.right,
+            baseBottom + bars.bottom
+        )
+        insets
     }
 }

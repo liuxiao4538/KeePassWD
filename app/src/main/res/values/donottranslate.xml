@@ -25,9 +25,9 @@
     *******************
     -->
 
-    <string name="app_name" translatable="false">KeePassDX</string>
+    <string name="app_name" translatable="false">KeePassWD</string>
     <string name="app_name_part1" translatable="false">KeePass</string>
-    <string name="app_name_part2" translatable="false">DX</string>
+    <string name="app_name_part2" translatable="false">WD</string>
     <string name="app_name_part3" translatable="false">Pro</string>
 
     <string name="play_store_url" translatable="false">https://play.google.com/store/apps/details?id=%1$s</string>
@@ -53,7 +53,7 @@
     <!-- File Path -->
     <string name="database_file_name_default" translatable="false">keepass</string>
     <string name="database_file_extension_default" translatable="false">.kdbx</string>
-    <string name="database_default_name" translatable="false">KeePassDX Database</string>
+    <string name="database_default_name" translatable="false">KeePassWD Database</string>
     <string name="app_properties_file_name" translatable="false">keepassdx_%1$s.properties</string>
 
     <!--

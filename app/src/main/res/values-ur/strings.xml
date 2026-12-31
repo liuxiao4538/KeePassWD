@@ -146,7 +146,7 @@
     <string name="passkeys_backup_state_summary">نشاندہی کریں کہ اسناد کا بیک اپ لیا گیا ہے اور کسی ایک ڈیوائس کے کھو جانے کے خلاف محفوظ ہیں</string>
     <string name="autofill">آٹو فل</string>
     <string name="credential_provider_service_subtitle">پاس کیز، آٹو فل سند فراہم کنندہ</string>
-    <string name="autofill_sign_in_prompt">KeePassDX کے ساتھ سائن ان کریں</string>
+    <string name="autofill_sign_in_prompt">KeePassWD کے ساتھ سائن ان کریں</string>
     <string name="autofill_explanation_summary">دوسری ایپس میں فارمز کو تیزی سے پُر کرنے کے لیے آٹو فلنگ ترتیب دیں</string>
     <string name="autofill_select_entry">اندراج منتخب کریں…</string>
     <string name="autofill_preference_title">آٹو فل کی ترتیبات</string>
@@ -247,7 +247,7 @@
     <string name="magic_keyboard_explanation_summary">اپنے پاس ورڈز اور تمام شناختی فیلڈز پُر کرنے والا حسب ضرورت کی بورڈ فعال کریں</string>
     <string name="device_keyboard_setting_title">ڈیوائس کی بورڈ کی ترتیبات</string>
     <string name="keyboard_name">میجک کی بورڈ</string>
-    <string name="keyboard_label">میجک کی بورڈ (KeePassDX)</string>
+    <string name="keyboard_label">میجک کی بورڈ (KeePassWD)</string>
     <string name="keyboard_setting_label">میجک کی بورڈ کی ترتیبات</string>
     <string name="keyboard_entry_category">اندراج</string>
     <string name="keyboard_notification_entry_title">نوٹیفکیشن کی معلومات</string>
@@ -278,7 +278,7 @@
     <string name="keyboard_previous_fill_in_summary">\"خودکار کلید کا عمل\" انجام دینے کے بعد خودکار طور پر پچھلے کی بورڈ پر واپس جائیں</string>
     <string name="keyboard_previous_lock_title">ڈیٹا بیس لاک کریں</string>
     <string name="keyboard_previous_lock_summary">ڈیٹا بیس لاک کرنے کے بعد خودکار طور پر پچھلے کی بورڈ پر واپس جائیں</string>
-    <string name="keyboard_share_browser">%1$s سے KeePassDX میں شیئر کریں</string>
+    <string name="keyboard_share_browser">%1$s سے KeePassWD میں شیئر کریں</string>
     <string name="custom_fields">حسب ضرورت فیلڈز</string>
     <string name="back_to_previous_keyboard">پچھلے کی بورڈ پر واپس جائیں</string>
     <string name="select_entry">اندراج منتخب کریں</string>
@@ -421,8 +421,8 @@
     <string name="hide_templates_title">ٹیمپلیٹس چھپائیں</string>
     <string name="hide_templates_summary">ٹیمپلیٹس نہیں دکھائے جاتے</string>
     <string name="passkey">پاس کی</string>
-    <string name="credential_provider_service_name">KeePassDX سند فراہم کنندہ</string>
-    <string name="credential_provider_database_username">KeePassDX ڈیٹا بیس</string>
+    <string name="credential_provider_service_name">KeePassWD سند فراہم کنندہ</string>
+    <string name="credential_provider_database_username">KeePassWD ڈیٹا بیس</string>
     <string name="credential_provider_locked_database_description">ان لاک کرنے کے لیے منتخب کریں</string>
     <string name="passkey_creation_description">نئے اندراج میں پاس کی محفوظ کریں</string>
     <string name="passkey_update_description">%1$s میں پاس کی اپ ڈیٹ کریں</string>

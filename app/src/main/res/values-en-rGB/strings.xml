@@ -166,7 +166,7 @@
     <string name="version">Version</string>
     <string name="entry_otp">OTP</string>
     <string name="entry_url">URL</string>
-    <string name="error_can_not_handle_uri">Could not handle this URI in KeePassDX.</string>
+    <string name="error_can_not_handle_uri">Could not handle this URI in KeePassWD.</string>
     <string name="error_no_hardware_key">Select a hardware key.</string>
     <string name="error_out_of_memory">No memory to load your entire database.</string>
     <string name="error_XML_malformed">XML malformed.</string>
@@ -289,7 +289,7 @@
     <string name="progress_title">Working…</string>
     <string name="protection">Protection</string>
     <string name="read_only">Write-protected</string>
-    <string name="read_only_warning">Depending on your file manager, KeePassDX may not allowed to write in your storage.</string>
+    <string name="read_only_warning">Depending on your file manager, KeePassWD may not allowed to write in your storage.</string>
     <string name="contains_duplicate_uuid">The database contains duplicate UUIDs.</string>
     <string name="contains_duplicate_uuid_procedure">Solve problem by generating new UUIDs for duplicates to continue?</string>
     <string name="search_mode">Search mode</string>

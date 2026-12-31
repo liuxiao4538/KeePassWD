@@ -55,7 +55,7 @@
     <string name="entry_url">URL</string>
     <string name="entry_user_name">Ім’я користувача</string>
     <string name="error_arc4">Потоковий шифр Arcfour не підтримується.</string>
-    <string name="error_can_not_handle_uri">Не вдалося обробити цей URI у KeePassDX.</string>
+    <string name="error_can_not_handle_uri">Не вдалося обробити цей URI у KeePassWD.</string>
     <string name="error_file_not_create">Не вдалося створити файл.</string>
     <string name="error_invalid_db">Не вдалося прочитати базу даних.</string>
     <string name="error_invalid_path">Перевірте правильність шляху.</string>
@@ -163,7 +163,7 @@
     <string name="selection_mode">Режим вибору</string>
     <string name="contains_duplicate_uuid">База даних містить дублікати UUID.</string>
     <string name="contains_duplicate_uuid_procedure">Усунути проблему, згенерувавши нові UUID для дублікатів, щоб продовжити?</string>
-    <string name="read_only_warning">Залежно від файлового менеджера, KeePassDX може не мати дозволу на запис у сховище.</string>
+    <string name="read_only_warning">Залежно від файлового менеджера, KeePassWD може не мати дозволу на запис у сховище.</string>
     <string name="read_only">Лише для читання</string>
     <string name="protection">Захист</string>
     <string name="auto_focus_search_summary">Відкривати пошук одразу після відкриття бази даних</string>
@@ -320,7 +320,7 @@
     <string name="keyboard_notification_entry_title">Інформація у сповіщенні</string>
     <string name="keyboard_entry_category">Запис</string>
     <string name="keyboard_setting_label">Налаштування Magikeyboard</string>
-    <string name="keyboard_label">Magikeyboard (KeePassDX)</string>
+    <string name="keyboard_label">Magikeyboard (KeePassWD)</string>
     <string name="keyboard_name">Magikeyboard</string>
     <string name="magic_keyboard_explanation_summary">Увімкніть спеціальну клавіатуру для введення паролів та всіх полів облікових даних</string>
     <string name="magic_keyboard_title">Magikeyboard</string>
@@ -376,7 +376,7 @@
     <string name="autofill_preference_title">Налаштування автозаповнення</string>
     <string name="set_credential_provider_service_title">Служба постачальника облікових даних</string>
     <string name="autofill_explanation_summary">Налаштуйте автозаповнення для швидкого заповнення форм в інших додатках</string>
-    <string name="autofill_sign_in_prompt">Увійти за допомогою KeePassDX</string>
+    <string name="autofill_sign_in_prompt">Увійти за допомогою KeePassWD</string>
     <string name="autofill">Автозаповнення</string>
     <string name="general">Загальні</string>
     <string name="biometric">Біометрія</string>
@@ -517,7 +517,7 @@
     <string name="success_export_app_properties">Налаштування додатку експортовано</string>
     <string name="error_import_app_properties">Помилка під час імпорту налаштувань додатку.</string>
     <string name="success_import_app_properties">Налаштування додатку імпортовано</string>
-    <string name="description_app_properties">Файл параметрів KeePassDX для керування налаштуваннями додатку</string>
+    <string name="description_app_properties">Файл параметрів KeePassWD для керування налаштуваннями додатку</string>
     <string name="export_app_properties_summary">Створіть файл для експорту налаштувань додатку</string>
     <string name="export_app_properties_title">Експортувати налаштування додатку</string>
     <string name="import_app_properties_summary">Виберіть файл для імпорту налаштувань додатку</string>
@@ -700,12 +700,12 @@
     <string name="passkeys_backup_state_summary">Позначати, що облікові дані мають резервну копію та захищені від втрати одного пристрою</string>
     <string name="credential_provider_service_subtitle">Ключі доступу, постачальник облікових даних для автозаповнення</string>
     <string name="passkey">Ключ доступу</string>
-    <string name="credential_provider_service_name">Постачальник облікових даних KeePassDX</string>
+    <string name="credential_provider_service_name">Постачальник облікових даних KeePassWD</string>
     <string name="passkey_creation_description">Зберегти ключ доступу в новому записі</string>
     <string name="passkey_update_description">Оновити ключ доступу в «%1$s»</string>
     <string name="passkey_selection_username">Ключів доступу не знайдено</string>
     <string name="passkey_selection_description">Виберіть наявний ключ доступу</string>
-    <string name="credential_provider_database_username">База даних KeePassDX</string>
+    <string name="credential_provider_database_username">База даних KeePassWD</string>
     <string name="credential_provider_locked_database_description">Виберіть, щоб розблокувати</string>
     <string name="passkey_username">Ім’я користувача ключа доступу</string>
     <string name="passkey_private_key">Закритий ключ (ключ доступу)</string>
@@ -746,7 +746,7 @@
     <string name="show_tags_summary">Відображати теги у списку записів</string>
     <string name="benchmark_calculation">Розрахувати для %1$s с</string>
     <string name="benchmarking">Тестування продуктивності…</string>
-    <string name="keyboard_share_browser">Надіслати з %1$s до KeePassDX</string>
+    <string name="keyboard_share_browser">Надіслати з %1$s до KeePassWD</string>
     <string name="error_memory_too_large">Занадто велике значення параметра «Використання пам’яті». Встановлено %1$s.</string>
     <string name="error_parallelism_too_large">Занадто велике значення параметра «Паралелізм». Встановлено %1$s.</string>
     <string name="error_missing_parent">Цю дію неможливо виконати без батьківської групи.</string>

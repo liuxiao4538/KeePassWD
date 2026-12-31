@@ -132,7 +132,7 @@
     <string name="keyboard_notification_entry_title">Obaveštenje</string>
     <string name="keyboard_entry_category">Unos</string>
     <string name="keyboard_setting_label">Magikeyboard postavke</string>
-    <string name="keyboard_label">Magikeyboard (KeePassDX)</string>
+    <string name="keyboard_label">Magikeyboard (KeePassWD)</string>
     <string name="keyboard_name">Magikeyboard</string>
     <string name="device_keyboard_setting_title">Postavke tastature uređaja</string>
     <string name="magic_keyboard_explanation_summary">Aktivirajte tastaturu koja će ispunjavati polja formi za unos sa Vašim lozinkama i podacima o identitetu</string>
@@ -333,7 +333,7 @@
     <string name="error_import_app_properties">Greška tokom uvoza podešavanja aplikacije.</string>
     <string name="hide_broken_locations_title">Sakrij neispravne veze baze podataka</string>
     <string name="import_app_properties_title">Uvezite podešavanja aplikacije</string>
-    <string name="description_app_properties">KeePassDX svojstva za upravljanje podešavanjima aplikacije</string>
+    <string name="description_app_properties">KeePassWD svojstva za upravljanje podešavanjima aplikacije</string>
     <string name="show_recent_files_summary">Prikaži lokacije nedavnih baza podataka</string>
     <string name="success_import_app_properties">Podešavanja aplikacije su uvezena</string>
     <string name="kdf_explanation">Da bi se generisao ključ za algoritam šifrovanja, glavni ključ se transformiše korišćenjem nasumično slane funkcije izvođenja ključa.</string>
@@ -355,7 +355,7 @@
     <string name="international_bank_account_number">IBAN</string>
     <string name="secure_note">Sigurna beleška</string>
     <string name="error_database_uri_null">URI baze podataka se ne može preuzeti.</string>
-    <string name="read_only_warning">U zavisnosti od vašeg menadžera datoteka, KeePassDX možda neće dozvoliti da upisuje u vašu memoriju.</string>
+    <string name="read_only_warning">U zavisnosti od vašeg menadžera datoteka, KeePassWD možda neće dozvoliti da upisuje u vašu memoriju.</string>
     <string name="sort_menu">Sortiraj</string>
     <string name="auto_type">Automatski unos</string>
     <string name="save_mode">Režim čuvanja</string>

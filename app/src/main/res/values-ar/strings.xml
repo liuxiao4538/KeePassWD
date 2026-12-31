@@ -122,7 +122,7 @@
     <string name="entry_expires">تنتهي صلاحيته في</string>
     <string name="entry_keyfile">ملف المفتاح</string>
     <string name="error_arc4">التشفير الدفقي Arcfour غير مدعوم.</string>
-    <string name="error_can_not_handle_uri">لم يتمكن KeePassDX من معالجة هذا المعرّف الموحّد للموارد (URI).</string>
+    <string name="error_can_not_handle_uri">لم يتمكن KeePassWD من معالجة هذا المعرّف الموحّد للموارد (URI).</string>
     <string name="error_invalid_db">تعذرت قراءة قاعدة البيانات.</string>
     <string name="error_nokeyfile">حدِّد ملف المفتاح.</string>
     <string name="error_out_of_memory">لا توجد ذاكرة كافية لتحميل قاعدة البيانات بالكامل.</string>
@@ -154,7 +154,7 @@
     <string name="select_database_file">فتح خزنة موجودة</string>
     <string name="create_keepass_file">إنشاء خزنة جديدة</string>
     <string name="progress_title">جارٍ التنفيذ…</string>
-    <string name="read_only_warning">قد لا يُسمح لبرنامج KeePassDX بالكتابة في وحدة التخزين الخاصة بك، وذلك بحسب مدير الملفات الذي تستخدمه.</string>
+    <string name="read_only_warning">قد لا يُسمح لبرنامج KeePassWD بالكتابة في وحدة التخزين الخاصة بك، وذلك بحسب مدير الملفات الذي تستخدمه.</string>
     <string name="encryption_explanation">خوارزمية تشفير قاعدة البيانات المستخدمة لجميع البيانات</string>
     <string name="unsupported_db_version">إصدار قاعدة البيانات غير مدعوم.</string>
     <string name="build_label">بناء %1$s</string>
@@ -163,7 +163,7 @@
     <string name="menu_appearance_settings">المظهر</string>
     <string name="general">عام</string>
     <string name="autofill">الملء التلقائي</string>
-    <string name="autofill_sign_in_prompt">سجّل الدخول باستخدام KeePassDX</string>
+    <string name="autofill_sign_in_prompt">سجّل الدخول باستخدام KeePassWD</string>
     <string name="set_credential_provider_service_title">خدمة موفّر بيانات الاعتماد</string>
     <string name="password_size_title">طول كلمة السر المُنشأة</string>
     <string name="password_size_summary">تعيين الطول الافتراضي لكلمات السر المُنشأة</string>
@@ -222,7 +222,7 @@
     <string name="recycle_bin_title">استخدام سلة المحذوفات</string>
     <string name="magic_keyboard_title">Magikeyboard</string>
     <string name="keyboard_name">Magikeyboard</string>
-    <string name="keyboard_label">Magikeyboard (KeePassDX)</string>
+    <string name="keyboard_label">Magikeyboard (KeePassWD)</string>
     <string name="keyboard_notification_entry_content_title">%1$s متاح على Magikeyboard</string>
     <string name="reset_education_screens_title">إعادة ضبط التلميحات التعليمية</string>
     <string name="education_search_title">البحث من خلال المدخلات</string>
@@ -458,7 +458,7 @@
     <string name="education_device_unlock_title">فتح قاعدة بيانات الجهاز</string>
     <string name="hint_icon_name">اسم الأيقونة</string>
     <string name="autofill_manual_selection_title">الاختيار اليدوي</string>
-    <string name="description_app_properties">خصائص KeePassDX لإدارة إعدادات التطبيقات</string>
+    <string name="description_app_properties">خصائص KeePassWD لإدارة إعدادات التطبيقات</string>
     <string name="warning_empty_recycle_bin">هل تريد حذف جميع العقد من سلة المحذوفات نهائياً؟</string>
     <string name="autofill_save_search_info_title">حفظ معلومات البحث</string>
     <string name="autofill_ask_to_save_data_title">اطلب حفظ البيانات</string>
@@ -695,12 +695,12 @@
     <string name="passkeys_backup_state_summary">أشر إلى أن بيانات الاعتماد نُسخت احتياطيًا ومحمية من فقدان جهاز واحد</string>
     <string name="credential_provider_service_subtitle">مفاتيح المرور، موفّر بيانات اعتماد الملء التلقائي</string>
     <string name="passkey">مفتاح المرور</string>
-    <string name="credential_provider_service_name">موفّر بيانات اعتماد KeePassDX</string>
+    <string name="credential_provider_service_name">موفّر بيانات اعتماد KeePassWD</string>
     <string name="passkey_creation_description">احفظ مفتاح المرور في مدخل جديد</string>
     <string name="passkey_update_description">قم بتحديث مفتاح المرور في %1$s</string>
     <string name="passkey_selection_username">لم يتم العثور على مفتاح المرور</string>
     <string name="passkey_selection_description">تحديد مفتاح مرور موجود</string>
-    <string name="credential_provider_database_username">قاعدة بيانات KeePassDX</string>
+    <string name="credential_provider_database_username">قاعدة بيانات KeePassWD</string>
     <string name="credential_provider_locked_database_description">تحديد لفتح القفل</string>
     <string name="passkey_username">اسم مستخدم مفتاح المرور</string>
     <string name="passkey_private_key">المفتاح الخاص لمفتاح المرور</string>
@@ -741,7 +741,7 @@
     <string name="show_tags_summary">يعرض الوسوم في قائمة المدخلات</string>
     <string name="benchmark_calculation">الحساب لمدة %1$s ثانية</string>
     <string name="benchmarking">اختبار الأداء…</string>
-    <string name="keyboard_share_browser">المشاركة من %1$s إلى KeePassDX</string>
+    <string name="keyboard_share_browser">المشاركة من %1$s إلى KeePassWD</string>
     <string name="error_memory_too_large">«استخدام الذاكرة» مرتفع جدًّا. سيتم ضبطه على %1$s.</string>
     <string name="error_parallelism_too_large">«التوازي» مرتفع جدًّا. سيتم ضبطه على %1$s.</string>
     <string name="error_missing_parent">لا يمكن تنفيذ هذا الإجراء دون وجود ولي الأمر.</string>

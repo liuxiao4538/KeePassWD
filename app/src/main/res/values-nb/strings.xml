@@ -62,7 +62,7 @@
     <string name="entry_url">Nettadresse</string>
     <string name="entry_user_name">Brukernavn</string>
     <string name="error_arc4">Arcfour-strømchifferet støttes ikke.</string>
-    <string name="error_can_not_handle_uri">KeePassDX kan ikke håndtere denne URI-en.</string>
+    <string name="error_can_not_handle_uri">KeePassWD kan ikke håndtere denne URI-en.</string>
     <string name="error_file_not_create">Kunne ikke opprette fil.</string>
     <string name="error_invalid_db">Kunne ikke lese databasen.</string>
     <string name="error_invalid_path">Ugyldig sti.</string>
@@ -130,7 +130,7 @@
     <string name="progress_title">Arbeider…</string>
     <string name="protection">Beskyttelse</string>
     <string name="read_only">Skrivebeskyttet</string>
-    <string name="read_only_warning">KeePassDX har ikke skrivetilgang til din databaseplassering, så den vil bli åpnet skrivebeskyttet.</string>
+    <string name="read_only_warning">KeePassWD har ikke skrivetilgang til din databaseplassering, så den vil bli åpnet skrivebeskyttet.</string>
     <string name="content_description_remove_from_list">Fjern</string>
     <string name="root">Rot</string>
     <string name="encryption_explanation">Algoritme brukt til å kryptere all data i databasen</string>
@@ -169,7 +169,7 @@
     <string name="menu_appearance_settings">Utseende</string>
     <string name="general">Generelt</string>
     <string name="autofill">Autofyll</string>
-    <string name="autofill_sign_in_prompt">Logg inn med KeePassDX</string>
+    <string name="autofill_sign_in_prompt">Logg inn med KeePassWD</string>
     <string name="set_credential_provider_service_title">Sett forvalgt autofyll-tjeneste</string>
     <string name="autofill_explanation_summary">Konfigurer tjenesten for å fylle ut skjema fra andre programmer</string>
     <string name="password_size_title">Passordsstørrelse</string>
@@ -265,7 +265,7 @@
     <string name="icon_pack_choose_summary">Endre programmets ikonpakke</string>
     <string name="build_label">Bygg %1$s</string>
     <string name="keyboard_name">Magikeyboard</string>
-    <string name="keyboard_label">Magikeyboard (KeePassDX)</string>
+    <string name="keyboard_label">Magikeyboard (KeePassWD)</string>
     <string name="keyboard_setting_label">Magikeyboard-innstillinger</string>
     <string name="keyboard_entry_category">Oppføring</string>
     <string name="keyboard_entry_timeout_title">Tidsavbrudd</string>
@@ -480,7 +480,7 @@
     <string name="remember_keyfile_locations_title">Husk hvor lagringsfiler er lagret</string>
     <string name="remember_keyfile_locations_summary">Holder øye med hvor nøkkelfiler er lagret</string>
     <string name="show_recent_files_summary">Vis hvor nylige databaser er lagret</string>
-    <string name="description_app_properties">KeePassDX-egenskaper for håndtering av programinnstillinger</string>
+    <string name="description_app_properties">KeePassWD-egenskaper for håndtering av programinnstillinger</string>
     <string name="success_import_app_properties">Appinnstillinger ble importert</string>
     <string name="filter">Filter</string>
     <string name="warning_database_info_changed">Informasjonen som er å finne i databasen din har blitt endret utenfor programmet.</string>
@@ -712,14 +712,14 @@
     <string name="passkey_update_description">Oppdater passnøkkel i %1$s</string>
     <string name="passkey_selection_username">Ingen passnøkkel funnet</string>
     <string name="passkey_selection_description">Velg en eksisterende passnøkkel</string>
-    <string name="credential_provider_database_username">KeePassDX-database</string>
+    <string name="credential_provider_database_username">KeePassWD-database</string>
     <string name="credential_provider_locked_database_description">Velg for å låse opp</string>
     <string name="passkey_username">Passnøkkel-brukernavn</string>
     <string name="passkey_private_key">Passnøkkel-privatnøkkel</string>
     <string name="passkey_user_handle">Passnøkkel-brukernavn</string>
     <string name="error_passkey_result">Kunne ikke returnere passnøkkelen</string>
     <string name="credential_provider">Påloggingsinformasjons-leverandør</string>
-    <string name="credential_provider_service_name">Påloggingsleverandør til KeePassDX</string>
+    <string name="credential_provider_service_name">Påloggingsleverandør til KeePassWD</string>
     <string name="passkey_credential_id">Passnøkkel-ID</string>
     <string name="passkey_relying_party">Passnøkkelens tillitspart</string>
     <string name="passkey_backup_eligibility">Mulighet for sikkerhetskopiering av passnøkkelen</string>
@@ -756,7 +756,7 @@
     <string name="show_tags_summary">Vis etiketter i oppføringer</string>
     <string name="temporary_merge_success">Midlertidig sammenslåing av data vellykket</string>
     <string name="benchmark_calculation">Beregner i %1$s s</string>
-    <string name="keyboard_share_browser">Del fra %1$s til KeePassDX</string>
+    <string name="keyboard_share_browser">Del fra %1$s til KeePassWD</string>
     <string name="autofill_suggestions_title">Autofyll forslag</string>
     <string name="autofill_suggestions_summary">Bruk denne typen gjenkjennelses algoritme til å foreslå oppføringer</string>
     <string name="parallelism_set_safe">Sett antall prosessorer</string>
@@ -771,5 +771,5 @@
     <string name="benchmarking">Tester ytelse…</string>
     <string name="words">Ord</string>
     <string name="get_keepro">Få KeePro-støtte</string>
-    <string name="html_about_get_keepro">Ved å kjøpe &lt;strong&gt;KeePro-støtte&lt;/strong&gt;, bidrar du direkte til videreutvikling av KeePassDX, ny funksjonalitet, og får tilgang til flere visuelle drakter.</string>
+    <string name="html_about_get_keepro">Ved å kjøpe &lt;strong&gt;KeePro-støtte&lt;/strong&gt;, bidrar du direkte til videreutvikling av KeePassWD, ny funksjonalitet, og får tilgang til flere visuelle drakter.</string>
 </resources>

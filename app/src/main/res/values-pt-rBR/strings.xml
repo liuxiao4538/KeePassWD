@@ -55,7 +55,7 @@
     <string name="entry_url">URL</string>
     <string name="entry_user_name">Nome de usuário</string>
     <string name="error_arc4">A cifra de fluxo Arcfour não é suportada.</string>
-    <string name="error_can_not_handle_uri">O KeePassDX não conseguiu processar este URI.</string>
+    <string name="error_can_not_handle_uri">O KeePassWD não conseguiu processar este URI.</string>
     <string name="error_file_not_create">Não foi possível criar o arquivo.</string>
     <string name="error_invalid_db">Não foi possível ler o banco de dados.</string>
     <string name="error_invalid_path">Certifique-se de que o caminho está correto.</string>
@@ -144,7 +144,7 @@
     <string name="menu_open_file_read_and_write">Modificável</string>
     <string name="protection">Proteção</string>
     <string name="read_only">Somente leitura</string>
-    <string name="read_only_warning">Dependendo do seu gerenciador de arquivos, o KeePassDX pode não ter permissão para gravar no seu armazenamento.</string>
+    <string name="read_only_warning">Dependendo do seu gerenciador de arquivos, o KeePassWD pode não ter permissão para gravar no seu armazenamento.</string>
     <string name="show_recent_files_title">Mostrar arquivos recentes</string>
     <string name="show_recent_files_summary">Exibe os locais dos bancos de dados recentes</string>
     <string name="encryption_explanation">Algoritmo de criptografia usado para todos os dados</string>
@@ -172,7 +172,7 @@
     <string name="menu_appearance_settings">Aparência</string>
     <string name="general">Geral</string>
     <string name="autofill">Preenchimento automático</string>
-    <string name="autofill_sign_in_prompt">Entrar com o KeePassDX</string>
+    <string name="autofill_sign_in_prompt">Entrar com o KeePassWD</string>
     <string name="set_credential_provider_service_title">Serviço de provedor de credenciais</string>
     <string name="autofill_explanation_summary">Configure o preenchimento automático para preencher formulários rapidamente em outros aplicativos</string>
     <string name="password_size_title">Comprimento da senha gerada</string>
@@ -268,7 +268,7 @@
     <string name="clipboard">Área de transferência</string>
     <string name="build_label">Compilação %1$s</string>
     <string name="keyboard_name">Teclado Mágico</string>
-    <string name="keyboard_label">Teclado Mágico (KeePassDX)</string>
+    <string name="keyboard_label">Teclado Mágico (KeePassWD)</string>
     <string name="keyboard_setting_label">Configurações do Magikeyboard</string>
     <string name="keyboard_entry_category">Entrada</string>
     <string name="keyboard_entry_timeout_title">Tempo limite</string>
@@ -503,7 +503,7 @@
     <string name="success_export_app_properties">As configurações do aplicativo foram exportadas</string>
     <string name="error_import_app_properties">Houve um erro durante a importação das configurações do aplicativo.</string>
     <string name="success_import_app_properties">As configurações do aplicativo foram importadas</string>
-    <string name="description_app_properties">Propriedades do KeePassDX para gerenciar as configurações do aplicativo</string>
+    <string name="description_app_properties">Propriedades do KeePassWD para gerenciar as configurações do aplicativo</string>
     <string name="export_app_properties_summary">Exporta as configurações do aplicativo para um arquivo</string>
     <string name="export_app_properties_title">Exportar as configurações do aplicativo</string>
     <string name="import_app_properties_summary">Importa as configurações do aplicativo a partir de um arquivo</string>
@@ -692,7 +692,7 @@
     <string name="passkeys_backup_eligibility_summary">Define, na criação, se a fonte da credencial de chave pública pode ter backup</string>
     <string name="passkeys_backup_state_title">Estado do backup</string>
     <string name="passkey">Chave de acesso</string>
-    <string name="credential_provider_service_name">Provedor de credenciais do KeePassDX</string>
+    <string name="credential_provider_service_name">Provedor de credenciais do KeePassWD</string>
     <string name="passkeys">Chaves de acesso</string>
     <string name="passkeys_explanation_summary">Configure chaves de acesso para um login rápido e seguro, sem senha</string>
     <string name="passkeys_preference_title">Configurações de chaves de acesso</string>
@@ -705,7 +705,7 @@
     <string name="passkey_update_description">Atualizar chave de acesso em %1$s</string>
     <string name="passkey_selection_username">Nenhuma chave de acesso encontrada</string>
     <string name="passkey_selection_description">Selecione uma chave de acesso existente</string>
-    <string name="credential_provider_database_username">Banco de dados do KeePassDX</string>
+    <string name="credential_provider_database_username">Banco de dados do KeePassWD</string>
     <string name="credential_provider_locked_database_description">Selecione para desbloquear</string>
     <string name="passkey_username">Nome de usuário da chave de acesso</string>
     <string name="passkey_private_key">Chave privada da chave de acesso</string>
@@ -745,7 +745,7 @@
     <string name="show_tags_title">Mostrar etiquetas</string>
     <string name="show_tags_summary">Exibe etiquetas na lista de entradas</string>
     <string name="benchmark_calculation">Calcular para %1$s s</string>
-    <string name="keyboard_share_browser">Compartilhar de %1$s para o KeePassDX</string>
+    <string name="keyboard_share_browser">Compartilhar de %1$s para o KeePassWD</string>
     <string name="benchmarking">Avaliando desempenho…</string>
     <string name="error_load_database_KDF_iteration">Número de iterações do KDF muito alto.</string>
     <string name="error_load_database_KDF_parallelism">Paralelismo do KDF muito alto.</string>

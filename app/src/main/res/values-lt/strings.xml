@@ -84,7 +84,7 @@
     <string name="app_timeout">Neveiklumas</string>
     <string name="clipboard_error_clear">Nepavyko išvalyti iškarpinės</string>
     <string name="list_size_summary">Teksto dydis grupės sąraše</string>
-    <string name="error_can_not_handle_uri">KeePassDX negali apdoroti šio URI.</string>
+    <string name="error_can_not_handle_uri">KeePassWD negali apdoroti šio URI.</string>
     <string name="entry_not_found">Įrašo duomenys nerasti.</string>
     <string name="keyfile_is_empty">Rakto failas yra tuščias.</string>
     <string name="entry_keyfile">Rakto failas</string>
@@ -186,7 +186,7 @@
     <string name="menu_form_filling_settings">Formų pildymas</string>
     <string name="menu_device_unlock_settings">Įrenginio atrakinimas</string>
     <string name="menu_security_settings">Saugumo nustatymai</string>
-    <string name="read_only_warning">Priklausomai nuo jūsų failų tvarkyklės, KeePassDX gali būti neleidžiama rašyti į jūsų saugyklą.</string>
+    <string name="read_only_warning">Priklausomai nuo jūsų failų tvarkyklės, KeePassWD gali būti neleidžiama rašyti į jūsų saugyklą.</string>
     <string name="remember_hardware_key_title">Prisiminti aparatinės įrangos raktus</string>
     <string name="remember_hardware_key_summary">Seka naudojamus aparatinės įrangos raktus</string>
     <string name="warning_database_link_revoked">Failų tvarkyklė panaikino prieigą prie failo</string>
@@ -339,7 +339,7 @@
     <string name="remember_keyfile_locations_title">Prisiminti raktų failų vietas</string>
     <string name="sort_creation_time">Sukūrimas</string>
     <string name="export_app_properties_summary">Sukurkite failą programėlės nustatymų eksportui</string>
-    <string name="description_app_properties">KeePassDX savybės programėlės nustatymams valdyti</string>
+    <string name="description_app_properties">KeePassWD savybės programėlės nustatymams valdyti</string>
     <string name="error_export_app_properties">Įvyko klaida programėlės nustatymų eksporto metu.</string>
     <string name="memory_usage">Atminties naudojimas</string>
     <string name="recycle_bin_group_title">Šiukšliadėžės grupė</string>
@@ -395,7 +395,7 @@
     <string name="menu_appearance_settings_summary">Temos, spalvos, atributai</string>
     <string name="general">Bendri</string>
     <string name="autofill">Automatinis pildymas</string>
-    <string name="autofill_sign_in_prompt">Prisijungti naudojant \"KeePassDX\"</string>
+    <string name="autofill_sign_in_prompt">Prisijungti naudojant \"KeePassWD\"</string>
     <string name="password_size_summary">Nustato numatytąjį generuojamų slaptažodžių ilgį</string>
     <string name="password_size_title">Generuojamo slaptažodžio ilgis</string>
     <string name="list_password_generator_options_title">Slaptažodžio simboliai</string>
@@ -537,7 +537,7 @@
     <string name="magic_keyboard_explanation_summary">Aktyvuoti tinkintą klaviatūrą, užpildančią jūsų slaptažodžius ir visus tapatybės laukus</string>
     <string name="device_keyboard_setting_title">Įrenginio klaviatūros nustatymai</string>
     <string name="keyboard_name">Magikeyboard</string>
-    <string name="keyboard_label">Magikeyboard (KeePassDX)</string>
+    <string name="keyboard_label">Magikeyboard (KeePassWD)</string>
     <string name="keyboard_setting_label">Magikeyboard nustatymai</string>
     <string name="keyboard_entry_category">Įrašas</string>
     <string name="keyboard_notification_entry_title">Pranešimo informacija</string>
@@ -689,12 +689,12 @@
     <string name="hide_templates_title">Slėpti šablonus</string>
     <string name="hide_templates_summary">Šablonai nėra rodomi</string>
     <string name="passkey">Prieigos raktas</string>
-    <string name="credential_provider_service_name">KeePassDX kredencialų teikėjas</string>
+    <string name="credential_provider_service_name">KeePassWD kredencialų teikėjas</string>
     <string name="passkey_creation_description">Išsaugoti prieigos raktą naujame įraše</string>
     <string name="passkey_update_description">Atnaujinti prieigos raktą %1$s</string>
     <string name="passkey_selection_username">Prieigos raktas nerastas</string>
     <string name="passkey_selection_description">Pasirinkti esamą prieigos raktą</string>
-    <string name="credential_provider_database_username">KeePassDX duomenų bazė</string>
+    <string name="credential_provider_database_username">KeePassWD duomenų bazė</string>
     <string name="credential_provider_locked_database_description">Pasirinkti atrakinti</string>
     <string name="passkey_username">Prieigos rakto naudotojo vardas</string>
     <string name="passkey_private_key">Prieigos rakto privatus raktas</string>
@@ -741,7 +741,7 @@
     <string name="benchmarking">Atliekamas spartos bandymas…</string>
     <string name="keyboard_auto_switch_title">Automatinis perjungimas į „Magikeyboard“</string>
     <string name="keyboard_auto_switch_summary">Bandyti automatiškai perjungti į „Magikeyboard“, kai užpildomi įrašai</string>
-    <string name="keyboard_share_browser">Bendrinti iš %1$s su KeePassDX</string>
+    <string name="keyboard_share_browser">Bendrinti iš %1$s su KeePassWD</string>
     <string name="autofill_suggestions_title">Automatinio pildymo pasiūlymai</string>
     <string name="autofill_suggestions_summary">Siūlyti įrašus naudojant formų atpažinimo algoritmą</string>
     <string name="autofill_share_magikeyboard_title">Bendrinti su „Magikeyboard“</string>

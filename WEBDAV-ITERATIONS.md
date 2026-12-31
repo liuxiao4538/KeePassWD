@@ -11,11 +11,49 @@
 | `4.6.3-webdav-test2` (docs) | `727138b` | 补齐仓库迭代与增删修改说明 | — | `WEBDAV-ITERATIONS.md`、`CHANGELOG` |
 | `4.6.3-webdav-test3` | — | 修复按钮崩溃回首页与配置丢失、三按钮职责分离、真正更新版本号 | 120 项单元测试通过 | [Release test3](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test3) |
 | `4.6.3-webdav-test4` | — | 开发模式与本地诊断日志、WebDAV PROPFIND 兼容加固 | 121 项单元测试通过 | [Release test4](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test4) |
-| `4.6.3-webdav-test5` | 本提交 | 改用 OkHttp 修复 PROPFIND 501、适配坚果云无引号 ETag 修复 PUT 412；真实坚果云端到端验证通过 | 122 项单元测试通过 | [Release test5](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test5) |
+| `4.6.3-webdav-test5` | `5599382` | 改用 OkHttp 修复 PROPFIND 501、适配坚果云无引号 ETag 修复 PUT 412；真实坚果云端到端验证通过 | 122 项单元测试通过 | [Release test5](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test5) |
+| `4.6.3-webdav-test6` | 本提交 | 修复状态栏碰撞、应用与界面显示名称改为 KeePassWD | 122 项单元测试通过 | [Release test6](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test6) |
 
 ---
 
-## 二、`4.6.3-webdav-test5`（当前版本）
+## 二、`4.6.3-webdav-test6`（当前版本）
+
+### 背景：用户实测反馈
+
+> 「不错，已可以正常使用。」
+> 「查看图片一。上面显示跟状态栏有点撞了。」
+> 「我已经安装原作者库里面的 keepassdx，目前两个名称都撞在一起，所以为了方便区分，将名称改为 KeePassWD，界面显示名称和应用显示名称均改为 KeePassWD。」
+
+### 修复（Fix）
+
+| 问题 | 根因 | 修复 |
+|---|---|---|
+| WebDAV 浏览器顶部标题与状态栏碰撞 | `targetSdk = 36` 强制 edge-to-edge；主题 `windowNoTitle=true` + `android:fitsSystemWindows=false`，WebDAV 页面无 Toolbar 也未处理 WindowInsets，标题直接绘制到状态栏区域 | 新增 `applyWebDavSystemBarsInsets()`，在 `WebDavFileBrowserActivity` 与 `WebDavSettingsActivity` 的 `onCreate` 中显式为 `android.R.id.content` 预留 `statusBars` + `navigationBars` + `displayCutout` insets；同时兼容 Android 15/16 强制 edge-to-edge 与旧版透明系统栏 |
+
+### 修改（Change）
+
+- **应用显示名称**：`values/donottranslate.xml` 中 `app_name` 由 `KeePassDX` 改为 `KeePassWD`；首页大字拼装 `app_name_part2` 由 `DX` 改为 `WD`；`database_default_name` 改为 `KeePassWD Database`。
+- **界面显示名称**：56 个 `values*/strings.xml` 共 343 处可见文案中的 `KeePassDX` 统一改为 `KeePassWD`（覆盖权限提示、自动填充登录提示、凭据提供程序、Magikeyboard、通知渠道名等，避免所有系统语言下继续撞名）。
+- **版本**：`app/build.gradle.kts` 升为 `versionCode = 46306`、`versionName = "4.6.3-webdav-test6"`。
+
+### 保留（保持不变）
+
+- 所有文件头 GPLv3 许可证注释、`html_about_licence` 中的上游版权署名 `KeePassDX © %1$d Kunzisoft`。
+- `*_url` 中的上游 `Kunzisoft/KeePassDX` wiki / issues 链接。
+- 样式名 `KeepassDXStyle` 与内部密钥别名 `KeePassDXCredentialProviderHMACKey`（改动会导致既有凭据失效）。
+
+### 删除（Remove）
+
+- 本轮无删除文件；仅移除 WebDAV 页面中标题与状态栏重叠的显示效果。
+
+### 验证
+
+- `:database:testDebugUnitTest`：**122 项单元测试通过**；`:app:assembleLibreDebug` 构建成功。
+- `aapt dump badging` 核验 `application-label:'KeePassWD'`、`versionCode='46306'`、`versionName='4.6.3-webdav-test6'`。
+
+---
+
+## 三、`4.6.3-webdav-test5`（已归档）
 
 ### 背景：开发模式日志定位到两个真实协议故障
 
@@ -59,7 +97,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 三、`4.6.3-webdav-test4`（已归档）
+## 四、`4.6.3-webdav-test4`（已归档）
 
 ### 背景：用户实测「无法连接服务器」与开发模式诉求
 
@@ -96,7 +134,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 四、`4.6.3-webdav-test3`（已归档）
+## 五、`4.6.3-webdav-test3`（已归档）
 
 ### 修复（Fix）—— 用户实测「三个按钮都回首页且配置未保存」
 
@@ -128,7 +166,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 五、`4.6.3-webdav-test2`
+## 六、`4.6.3-webdav-test2`
 
 ### 新增（Add）
 
@@ -174,7 +212,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 六、`4.6.3-webdav-test1`（初版）
+## 七、`4.6.3-webdav-test1`（初版）
 
 ### 新增（Add）
 - `INTERNET` 权限与 WebDAV 设置页、首页入口、偏好设置入口（`AndroidManifest.xml`、`WebDavSettingsActivity.kt`、`MainPreferenceFragment.kt`、`preferences.xml`、`activity_file_selection.xml`）。
@@ -195,7 +233,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 七、文件级统计
+## 八、文件级统计
 
 | 版本 | 文件数 | 新增行 | 删除行 |
 |---|---|---|---|
@@ -205,7 +243,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 | `4.6.3-webdav-test4` | 12 | +266 | -19 |
 | `4.6.3-webdav-test5` | 6 | +207 | -176 |
 
-## 八、迭代约定
+## 九、迭代约定
 
 后续每次改动遵循同一流程：
 1. 代码改动 + 单元测试：`:database:testDebugUnitTest :app:assembleLibreDebug` 全绿。

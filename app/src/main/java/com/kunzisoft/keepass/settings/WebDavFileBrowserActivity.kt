@@ -52,6 +52,7 @@ class WebDavFileBrowserActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_webdav_browser)
+        applyWebDavSystemBarsInsets(this)
 
         config = WebDavConfigStore.load(this)
         if (config.baseUrl.isEmpty()) {
