@@ -12,9 +12,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HostnameVerifier
 import javax.xml.parsers.DocumentBuilderFactory
+import okhttp3.ConnectionPool
 import okhttp3.Credentials
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
@@ -37,7 +39,12 @@ import javax.net.ssl.X509TrustManager
  */
 class WebDavClient(private val config: WebDavConfig) {
 
-    data class Response(val bytes: ByteArray, val etag: String?, val lastModified: Long)
+    data class Response(
+        val bytes: ByteArray,
+        val etag: String?,
+        val lastModified: Long,
+        val notModified: Boolean = false
+    )
 
     data class Entry(
         val name: String,
@@ -49,12 +56,18 @@ class WebDavClient(private val config: WebDavConfig) {
     )
 
     private val digestNonceCount = java.util.concurrent.atomic.AtomicInteger(0)
-    private val client: OkHttpClient = buildClient()
+    internal val client: OkHttpClient = obtainClient()
+
+    private fun obtainClient(): OkHttpClient {
+        val key = ClientKey(config.allowSelfSignedTls, config.connectTimeoutMs, config.readTimeoutMs)
+        return sharedClients.computeIfAbsent(key) { buildClient() }
+    }
 
     private fun buildClient(): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(config.connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(config.readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
         .writeTimeout(config.readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        .connectionPool(sharedConnectionPool)
         .followRedirects(false)
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
@@ -76,6 +89,14 @@ class WebDavClient(private val config: WebDavConfig) {
         .build()
 
     fun get(url: String): Response = execute("GET", url, null, null, allowNotFound = false)!!
+
+    /**
+     * Conditional GET: returns a Response with [Response.notModified] = true on
+     * HTTP 304 (local cache is still current), otherwise fresh bytes.
+     * Avoids the extra HEAD round trip and avoids downloading unchanged KDBX files.
+     */
+    fun getIfChanged(url: String, expectedETag: String): Response? =
+        execute("GET", url, null, null, allowNotFound = false, ifNoneMatch = expectedETag)
 
     fun head(url: String): Response? = execute("HEAD", url, null, null, allowNotFound = true)
 
@@ -133,11 +154,15 @@ class WebDavClient(private val config: WebDavConfig) {
         expectedETag: String?,
         allowNotFound: Boolean,
         depth: Int? = null,
-        contentType: String = "application/octet-stream"
+        contentType: String = "application/octet-stream",
+        ifNoneMatch: String? = null
     ): Response? {
         validateWebDavUrl(initialUrl, config.allowHttp)
         var url = initialUrl
-        var authScheme: String? = null // "Basic" or "Digest"
+        // Pre-authenticate Basic to save one 401 round trip on every request.
+        // Servers requiring Digest still answer 401 with a Digest challenge and
+        // the loop below switches scheme automatically.
+        var authScheme: String? = if (config.username.isNotEmpty()) "Basic" else null
         var digestChallenge: Map<String, String>? = null
 
         for (redirectCount in 0..MAX_REDIRECTS) {
@@ -151,24 +176,22 @@ class WebDavClient(private val config: WebDavConfig) {
                     // Servers that omit ETag: fall back to RFC 7232 date-based precondition.
                     val millis = expectedETag.removePrefix(LASTMOD_PREFIX).toLongOrNull()
                     if (millis != null) {
-                        builder.header(
-                            "If-Unmodified-Since",
-                            SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).apply {
-                                timeZone = TimeZone.getTimeZone("GMT")
-                            }.format(Date(millis))
-                        )
+                        builder.header("If-Unmodified-Since", formatHttpDate(millis))
                     }
                 } else {
-                    // RFC 7232 requires quoted entity-tags, but some servers (e.g. 坚果云)
-                    // issue opaque unquoted ETags and reject quoted If-Match with HTTP 412.
-                    // Mirror the quoting style of the ETag we received so CAS still works.
-                    val quoted = expectedETag.startsWith("\"") || expectedETag.startsWith("W/\"") ||
-                        expectedETag.contains('"')
-                    val strongTag = expectedETag.removePrefix("W/").trim('"')
-                    builder.header("If-Match", if (quoted) "\"$strongTag\"" else strongTag)
+                    builder.header("If-Match", formatETag(expectedETag))
                 }
             } else if (method == "PUT") {
                 builder.header("If-None-Match", "*")
+            } else if (ifNoneMatch != null && method == "GET") {
+                if (ifNoneMatch.startsWith(LASTMOD_PREFIX)) {
+                    val millis = ifNoneMatch.removePrefix(LASTMOD_PREFIX).toLongOrNull()
+                    if (millis != null) {
+                        builder.header("If-Modified-Since", formatHttpDate(millis))
+                    }
+                } else {
+                    builder.header("If-None-Match", formatETag(ifNoneMatch))
+                }
             }
             when (authScheme) {
                 "Basic" -> builder.header("Authorization", basicAuth())
@@ -186,7 +209,7 @@ class WebDavClient(private val config: WebDavConfig) {
                 try {
                     val status = httpResponse.code()
                     log("$method ${request.url()} -> HTTP $status in ${System.currentTimeMillis() - started}ms etag=${httpResponse.header("ETag")} lastModified=${httpResponse.header("Last-Modified")} wwwAuth=${httpResponse.header("WWW-Authenticate")}")
-                    if (status in 300..399) {
+                    if (status in 300..399 && status != 304) {
                         val location = httpResponse.header("Location")
                             ?: throw WebDavException("Redirect without Location")
                         val next = URL(URL(url), location).toString()
@@ -198,11 +221,24 @@ class WebDavClient(private val config: WebDavConfig) {
                         ) {
                             // keep authScheme
                         } else {
-                            authScheme = null
+                            authScheme = if (config.username.isNotEmpty()) "Basic" else null
                             digestChallenge = null
                         }
                         url = next
                         continue
+                    }
+
+                    if (status == 304) {
+                        if (method == "GET" && ifNoneMatch != null) {
+                            log("$method ${request.url()} -> 304 Not Modified (cache hit)")
+                            return Response(
+                                ByteArray(0),
+                                httpResponse.header("ETag"),
+                                httpResponse.header("Last-Modified")?.let { parseHttpDate(it) } ?: 0L,
+                                notModified = true
+                            )
+                        }
+                        throw WebDavHttpException(304, "Unexpected 304 Not Modified")
                     }
 
                     val challenge = httpResponse.header("WWW-Authenticate")
@@ -263,6 +299,22 @@ class WebDavClient(private val config: WebDavConfig) {
 
     private fun basicAuth(): String =
         Credentials.basic(config.username, config.password, Charsets.UTF_8)
+
+    /**
+     * Mirror the quoting style of the ETag received from the server. RFC 7232
+     * requires quoted entity-tags, but some servers (e.g. 坚果云) issue opaque
+     * unquoted ETags and answer 412 / full 200 when quotes are added.
+     */
+    private fun formatETag(etag: String): String {
+        val quoted = etag.startsWith("\"") || etag.startsWith("W/\"") || etag.contains('"')
+        val strongTag = etag.removePrefix("W/").trim('"')
+        return if (quoted) "\"$strongTag\"" else strongTag
+    }
+
+    private fun formatHttpDate(millis: Long): String =
+        SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("GMT")
+        }.format(Date(millis))
 
     private fun digestAuth(method: String, url: String, challenge: Map<String, String>): String {
         val realm = challenge["realm"].orEmpty()
@@ -472,8 +524,19 @@ class WebDavClient(private val config: WebDavConfig) {
         WebDavSyncManager.appContextOrNull()?.let { WebDavLogger.log(it, message) }
     }
 
+    private data class ClientKey(
+        val allowSelfSignedTls: Boolean,
+        val connectTimeoutMs: Int,
+        val readTimeoutMs: Int
+    )
+
     companion object {
         const val LASTMOD_PREFIX = "lastmod:"
+        // Reuse TCP/TLS connections across HEAD/GET/PUT/PROPFIND and across screens.
+        // Recreating an OkHttpClient per operation forces a fresh TLS handshake
+        // (~150-200 ms on 坚果云) on every single request.
+        private val sharedConnectionPool = ConnectionPool(8, 5, TimeUnit.MINUTES)
+        private val sharedClients = ConcurrentHashMap<ClientKey, OkHttpClient>()
         private const val MAX_REDIRECTS = 5
         private const val MAX_FILE_SIZE = 128L * 1024 * 1024
         private const val MAX_ERROR_BODY = 1024

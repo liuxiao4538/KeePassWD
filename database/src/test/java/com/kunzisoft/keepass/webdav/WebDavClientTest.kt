@@ -403,6 +403,88 @@ class WebDavClientTest {
         }
     }
 
+    @Test
+    fun preAuthenticatedBasicSaves401RoundTrip() {
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val firstAuth = AtomicReference<String?>(null)
+        val expected = "Basic " + java.util.Base64.getEncoder().encodeToString("user:pass".toByteArray())
+        val http = MiniHttpServer { _, _, headers, _ ->
+            calls.incrementAndGet()
+            if (firstAuth.get() == null) firstAuth.set(headers["authorization"])
+            if (headers["authorization"] != expected) {
+                Triple(401, mapOf("WWW-Authenticate" to "Basic realm=\"test\""), ByteArray(0))
+            } else {
+                Triple(200, mapOf("ETag" to "\"etag-1\""), "vault-v1".toByteArray())
+            }
+        }
+        try {
+            val response = WebDavClient(config("http://127.0.0.1:${http.port}/dav/vault.kdbx"))
+                .get("http://127.0.0.1:${http.port}/dav/vault.kdbx")
+            assertEquals(1, calls.get())
+            assertEquals(expected, firstAuth.get())
+            assertArrayEquals("vault-v1".toByteArray(), response.bytes)
+        } finally {
+            http.close()
+        }
+    }
+
+    @Test
+    fun conditionalGetReturnsNotModifiedOn304() {
+        val seen = AtomicReference<Map<String, String>>(emptyMap())
+        val http = MiniHttpServer { method, _, headers, _ ->
+            seen.set(headers)
+            if (method == "GET" && headers["if-none-match"] == "\"etag-1\"") {
+                Triple(304, mapOf("ETag" to "\"etag-1\""), ByteArray(0))
+            } else if (method == "GET") {
+                Triple(200, mapOf("ETag" to "\"etag-1\""), "vault-v1".toByteArray())
+            } else {
+                Triple(405, emptyMap(), ByteArray(0))
+            }
+        }
+        try {
+            val client = WebDavClient(config("http://127.0.0.1:${http.port}/dav/vault.kdbx"))
+            val url = "http://127.0.0.1:${http.port}/dav/vault.kdbx"
+            val notModified = client.getIfChanged(url, "\"etag-1\"")
+            assertEquals(true, notModified?.notModified)
+            assertEquals("\"etag-1\"", seen.get()["if-none-match"])
+            val changed = client.getIfChanged(url, "\"stale\"")
+            assertEquals(false, changed?.notModified)
+            assertArrayEquals("vault-v1".toByteArray(), changed?.bytes)
+        } finally {
+            http.close()
+        }
+    }
+
+    @Test
+    fun conditionalGetMirrorsOpaqueUnquotedEtag() {
+        val seen = AtomicReference<Map<String, String>>(emptyMap())
+        val tag = "mnQfsMdNOq7QjYgb2YovoQ"
+        val http = MiniHttpServer { _, _, headers, _ ->
+            seen.set(headers)
+            if (headers["if-none-match"] == tag) {
+                Triple(304, emptyMap(), ByteArray(0))
+            } else {
+                Triple(200, mapOf("ETag" to tag), "vault-v1".toByteArray())
+            }
+        }
+        try {
+            val url = "http://127.0.0.1:${http.port}/dav/vault.kdbx"
+            val response = WebDavClient(config(url)).getIfChanged(url, tag)
+            assertEquals(tag, seen.get()["if-none-match"])
+            assertEquals(true, response?.notModified)
+        } finally {
+            http.close()
+        }
+    }
+
+    @Test
+    fun sharedClientReusesConnectionPool() {
+        val cfg = config("http://127.0.0.1:8080/dav/vault.kdbx")
+        val first = WebDavClient(cfg).client
+        val second = WebDavClient(cfg).client
+        assertEquals(first, second)
+    }
+
     private fun md5(value: String): String {
         val bytes = MessageDigest.getInstance("MD5").digest(value.toByteArray())
         return bytes.joinToString("") { "%02x".format(it) }

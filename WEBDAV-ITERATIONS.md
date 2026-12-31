@@ -12,11 +12,71 @@
 | `4.6.3-webdav-test3` | — | 修复按钮崩溃回首页与配置丢失、三按钮职责分离、真正更新版本号 | 120 项单元测试通过 | [Release test3](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test3) |
 | `4.6.3-webdav-test4` | — | 开发模式与本地诊断日志、WebDAV PROPFIND 兼容加固 | 121 项单元测试通过 | [Release test4](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test4) |
 | `4.6.3-webdav-test5` | `5599382` | 改用 OkHttp 修复 PROPFIND 501、适配坚果云无引号 ETag 修复 PUT 412；真实坚果云端到端验证通过 | 122 项单元测试通过 | [Release test5](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test5) |
-| `4.6.3-webdav-test6` | 本提交 | 修复状态栏碰撞、应用与界面显示名称改为 KeePassWD | 122 项单元测试通过 | [Release test6](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test6) |
+| `4.6.3-webdav-test6` | `46ae0ba` | 修复状态栏碰撞、应用与界面显示名称改为 KeePassWD | 122 项单元测试通过 | [Release test6](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test6) |
+| `4.6.3-webdav-test7` | `862b5f5` | 直连坚果云读写提速：连接池复用、预认证 Basic、条件 GET 304、点击预取 | 126 项单元测试通过 | [Release test7](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test7) |
 
 ---
 
-## 二、`4.6.3-webdav-test6`（当前版本）
+## 二、`4.6.3-webdav-test7`（当前版本）
+
+### 背景：用户实测反馈
+
+> 「应用打开 webdav 上面的文件加载时间有点长，同时保存回去加载也比较慢。看看别人相关项目有没有比较好的方法？就是直接直连坚果云服务器进行读取写入。」
+> 「图标问题……UI……目前还没有比较好的方案，所以暂时待定。先优先解决第一点，快速读取和快速保存。」
+
+本 fork 已是**直连 WebDAV**（不经 DAVx5 / SAF 挂载）；慢在网络层实现。对照其他项目与坚果云真实协议行为后，定位到 4 个可消除的额外往返：
+
+| 项目 / 资料 | 做法 | 对本版的启示 |
+|---|---|---|
+| KeePassium 官方 WebDAV 指南 | 直连 WebDAV 客户端完全掌控传输，比经 iOS Files / 第三方 App 可靠得多 | 保持直连，不回到挂载方案 |
+| Keepass2Android v1.15-r3 | 引入后台同步：用内部缓存副本加载/保存以提速，之后再与远端同步；内置缓存 + 哈希校验 + 冲突处理 | 本地缓存 + 条件校验 + 点击时预热 |
+| Strongbox「What is Lazy Sync?」 | 先解锁本地工作缓存实现秒开，再后台同步；并提示可能编辑旧版本的风险 | 只取「缓存预热」，**不采用**先写本地后异步上传，避免破坏本版 CAS 冲突保护与保存结果反馈 |
+| 坚果云 WebDAV 实测（本轮） | `HEAD` 不返回 ETag（仅 `Last-Modified`）；`GET` 返回无引号 opaque ETag；`GET If-None-Match: <原样>` → 304；`PUT` 不返回 ETag；目录 PROPFIND 返回逐文件 `getetag` | 用 `GET + If-None-Match` 取代 `HEAD + GET`，原样镜像 ETag；用 PROPFIND 的 ETag 做点击预取 |
+
+### 真实坚果云耗时对比（同一网络，实测）
+
+| 操作 | 旧链路 / 冷连接 | 优化后 / 热连接 |
+|---|---|---|
+| 新建连接首次请求（TLS 握手） | ~196 ms（每次新建 `OkHttpClient`） | 仅首次 ~196 ms，之后全复用 |
+| 预认证（每请求） | 多 1 次 401 RTT ~35 ms | 首请求直接带 `Basic`，0 额外 RTT |
+| 未变更数据库打开校验 | `HEAD 401` + `HEAD 200` ≈ 70 ms + 握手 | `GET If-None-Match` → 304 ≈ **52 ms**；命中 PROPFIND ETag 时 **0 请求** |
+| 有变更数据库打开 | `HEAD` + `GET` ≈ 108 ms + 握手 | 单次 `GET` ≈ **76 ms**，直接拿新字节 |
+| 保存条件写 | `PUT 401` + `PUT` + `HEAD` ≈ 120 ms + 握手 | `PUT If-Match` ≈ **67 ms** + `HEAD` ≈ **42 ms**（仅无 ETag 回退） |
+
+> 说明：以上为纯网络层耗时。KDBX 主密码 KDF（Argon2 / AES-KDF）解密耗时与 WebDAV 无关；本轮只消除网络往返与握手开销。
+
+### 新增（Add）
+
+- `WebDavClient`：按 `(allowSelfSignedTls, connectTimeoutMs, readTimeoutMs)` 缓存共享 `OkHttpClient`，共用 `ConnectionPool(8, 5 min)`；`sharedConnectionPool` / `sharedClients` / `ClientKey`。
+- `WebDavClient.getIfChanged(url, expectedETag)`：`GET + If-None-Match`，304 返回 `Response(notModified = true)`；`Response.notModified` 字段；`formatETag()` / `formatHttpDate()` 统一 ETag 引号风格镜像与日期格式。
+- `WebDavSyncManager.prefetch(uri, knownETag)`：文件选择时后台预热缓存；若 PROPFIND 的 ETag 与本地缓存 ETag 一致则 0 请求。
+- `WebDavSyncManager` 3 秒 `FRESH_WINDOW_MS` 新鲜窗口，避免 `ensureCached` → 主密码页 → 加载的重复校验；保存仍走 ETag CAS，不削弱冲突保护。
+- `WebDavClientTest` 4 项新测试：`preAuthenticatedBasicSaves401RoundTrip`、`conditionalGetReturnsNotModifiedOn304`、`conditionalGetMirrorsOpaqueUnquotedEtag`、`sharedClientReusesConnectionPool`。
+
+### 修改（Change）
+
+- `WebDavClient.execute()`：有用户名密码时首请求预认证 Basic；遇 Digest challenge 自动切换 Digest；304 不再视为重定向；`If-Unmodified-Since` 使用统一日期格式。
+- `WebDavSyncManager.openInputStream()`：由「HEAD 比对 ETag，再 GET」改为「有真实 ETag → 单次条件 GET（304 复用缓存 / 200 直接用新字节）」；仅当缓存只有 `lastmod:` 回退标记时用 HEAD 比对 `Last-Modified`；不支持 `If-None-Match` 的服务器（501/400/405）回退普通 GET。
+- `WebDavSyncManager.openOutputStream()` / `uploadWithAutoMerge()`：成功后标记缓存新鲜，避免保存后立刻打开再校验。
+- `WebDavFileBrowserActivity.onEntryClicked()`：点击 `.kdbx` 时启动后台 `prefetch(uri, entry.etag)`，与用户输入主密码并行。
+- `app/build.gradle.kts`：`versionCode = 46307`、`versionName = "4.6.3-webdav-test7"`。
+
+### 修复（Fix）
+
+- 304 被 `status in 300..399` 重定向分支误拦截并抛 `Redirect without Location`；改为先排除 304，条件 GET 命中时返回 `notModified = true`，非条件请求收到意外 304 则抛 `WebDavHttpException(304)`。
+
+### 删除（Remove）
+
+- 无文件删除；移除的是每次请求重建 `OkHttpClient` 的 TLS 握手开销、每次 401 往返与冗余 HEAD 请求。临时坚果云探针测试已删除，未触碰用户真实 `.kdbx`。
+
+### 验证
+
+- `:database:testDebugUnitTest`：**126 项单元测试通过**；`:app:assembleLibreDebug` 构建成功。
+- 真实坚果云端到端（临时探针，已清理）：`PUT` 创建 → `GET` 取 opaque ETag → `GET If-None-Match` 304 → `PUT If-Match` 条件更新 → `HEAD` → `DELETE` 全部通过，共享客户端实例复用确认。
+
+---
+
+## 三、`4.6.3-webdav-test6`（已归档）
 
 ### 背景：用户实测反馈
 
@@ -53,7 +113,7 @@
 
 ---
 
-## 三、`4.6.3-webdav-test5`（已归档）
+## 四、`4.6.3-webdav-test5`（已归档）
 
 ### 背景：开发模式日志定位到两个真实协议故障
 
@@ -97,7 +157,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 四、`4.6.3-webdav-test4`（已归档）
+## 五、`4.6.3-webdav-test4`（已归档）
 
 ### 背景：用户实测「无法连接服务器」与开发模式诉求
 
@@ -134,7 +194,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 五、`4.6.3-webdav-test3`（已归档）
+## 六、`4.6.3-webdav-test3`（已归档）
 
 ### 修复（Fix）—— 用户实测「三个按钮都回首页且配置未保存」
 
@@ -166,7 +226,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 六、`4.6.3-webdav-test2`
+## 七、`4.6.3-webdav-test2`
 
 ### 新增（Add）
 
@@ -212,7 +272,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 七、`4.6.3-webdav-test1`（初版）
+## 八、`4.6.3-webdav-test1`（初版）
 
 ### 新增（Add）
 - `INTERNET` 权限与 WebDAV 设置页、首页入口、偏好设置入口（`AndroidManifest.xml`、`WebDavSettingsActivity.kt`、`MainPreferenceFragment.kt`、`preferences.xml`、`activity_file_selection.xml`）。
@@ -233,7 +293,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 八、文件级统计
+## 九、文件级统计
 
 | 版本 | 文件数 | 新增行 | 删除行 |
 |---|---|---|---|
@@ -243,7 +303,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 | `4.6.3-webdav-test4` | 12 | +266 | -19 |
 | `4.6.3-webdav-test5` | 6 | +207 | -176 |
 
-## 九、迭代约定
+## 十、迭代约定
 
 后续每次改动遵循同一流程：
 1. 代码改动 + 单元测试：`:database:testDebugUnitTest :app:assembleLibreDebug` 全绿。

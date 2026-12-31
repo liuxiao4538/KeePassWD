@@ -147,6 +147,9 @@ class WebDavFileBrowserActivity : AppCompatActivity() {
         val remotePath = if (currentPath.isEmpty()) entry.name else "$currentPath/${entry.name}"
         try {
             val uri = buildWebDavUri(config.id, remotePath)
+            // Warm the cache while the user enters the master password; PROPFIND
+            // already gave us the current ETag so no request is needed when cached.
+            Thread { WebDavSyncManager.prefetch(uri, entry.etag) }.start()
             MainCredentialActivity.launch(this, uri, null, null)
             finish()
         } catch (e: Exception) {

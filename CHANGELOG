@@ -1,3 +1,14 @@
+KeePassWD(4.6.3-webdav-test7)
+ * Speed up WebDAV reads and writes (direct Nutstore/坚果云 connection preserved, no DAVx5 mount):
+ * Add shared OkHttpClient + ConnectionPool (8 idle / 5 min) keyed by TLS & timeout settings; eliminates a fresh TLS handshake (~150-200 ms) on every HEAD/GET/PUT/PROPFIND
+ * Add pre-emptive Basic authentication; saves one 401 round trip per request while still falling back to Digest on challenge
+ * Add conditional GET (GET + If-None-Match -> 304) in openInputStream, replacing HEAD+GET; mirrors opaque unquoted 坚果云 ETags
+ * Add 3 s freshness window so ensureCached -> credential prompt -> load does not repeat the same check; saving still uses ETag CAS
+ * Add cache prefetch on file selection (WebDavFileBrowserActivity uses PROPFIND ETag, 0 requests when cache matches) while the user enters the master password
+ * Add 4 unit tests (pre-auth Basic, 304 conditional GET, opaque ETag mirror, client reuse): 126 tests pass
+ * Fix 304 being misclassified as a redirect in execute()
+ * Change versionCode (46307) and versionName (4.6.3-webdav-test7)
+
 KeePassWD(4.6.3-webdav-test6)
  * Fix WebDAV browser/settings title colliding with the status bar on targetSdk 36 edge-to-edge: reserve status bar, navigation bar and display cutout insets explicitly
  * Change app label and all visible in-app names from KeePassDX to KeePassWD (app_name, app_name_part2, all localized strings, notification channel) to avoid clashing with upstream KeePassDX

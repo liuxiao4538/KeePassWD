@@ -24,8 +24,15 @@ object WebDavSyncManager {
 
     private const val CACHE_ROOT = "webdav"
     private const val MAX_MERGE_ATTEMPTS = 3
+    // Avoid repeating an ETag check inside the same open flow (ensureCached ->
+    // credential prompt -> load). Saving always uses ETag CAS, so this short
+    // freshness window never weakens conflict protection.
+    private const val FRESH_WINDOW_MS = 3000L
 
     private var appContext: Context? = null
+    @Volatile
+    private var freshUrl: String? = null
+    private var freshUntilMs = 0L
 
     @JvmStatic
     fun initialize(context: Context) {
@@ -105,26 +112,86 @@ object WebDavSyncManager {
         }
     }
 
+    private fun markFresh(remoteUrl: String) {
+        freshUrl = remoteUrl
+        freshUntilMs = System.currentTimeMillis() + FRESH_WINDOW_MS
+    }
+
+    private fun isFresh(remoteUrl: String): Boolean =
+        remoteUrl == freshUrl && System.currentTimeMillis() < freshUntilMs
+
+    private fun log(message: String) {
+        appContextOrNull()?.let { WebDavLogger.log(it, message) }
+    }
+
+    /**
+     * Warms the local cache while the user enters the master password.
+     * [knownETag] comes from the PROPFIND directory listing; when it matches
+     * the cached ETag the server has not changed and no network call is needed.
+     */
+    fun prefetch(uri: Uri, knownETag: String? = null) {
+        runCatching {
+            val r = resolve(uri)
+            if (r.cacheFile.isFile && knownETag != null && knownETag == getStoredETag(uri)) {
+                markFresh(r.remoteUrl)
+                log("prefetch cache matches PROPFIND ETag (no request): ${r.remoteUrl}")
+                return
+            }
+            openInputStream(uri).use { /* download populates cache */ }
+        }
+    }
+
     fun openInputStream(uri: Uri): InputStream {
         val r = resolve(uri)
         val client = WebDavClient(r.config)
         val storedETag = getStoredETag(uri)
         try {
-            val remoteETag = try {
-                client.head(r.remoteUrl)?.let { effectiveETag(it.etag, it.lastModified) }
-            } catch (_: WebDavException) {
-                null // some servers reject HEAD; fall through to GET
-            }
-            if (remoteETag != null && remoteETag == storedETag && r.cacheFile.isFile) {
+            if (isFresh(r.remoteUrl) && r.cacheFile.isFile) {
+                log("openInputStream fresh cache (skip network): ${r.remoteUrl}")
                 return FileInputStream(r.cacheFile)
+            }
+            val etagTag = storedETag?.takeIf { !it.startsWith(WebDavClient.LASTMOD_PREFIX) }
+            if (r.cacheFile.isFile && etagTag != null) {
+                // Single conditional GET: 304 -> reuse cache (1 RTT),
+                // 200 -> fresh bytes directly (1 RTT instead of HEAD + GET).
+                val conditional = try {
+                    client.getIfChanged(r.remoteUrl, etagTag)
+                } catch (e: WebDavHttpException) {
+                    if (e.status == 501 || e.status == 400 || e.status == 405) null else throw e
+                }
+                if (conditional != null && conditional.notModified) {
+                    log("openInputStream 304 cache hit: ${r.remoteUrl}")
+                    markFresh(r.remoteUrl)
+                    return FileInputStream(r.cacheFile)
+                }
+                if (conditional != null) {
+                    writeAtomically(r.cacheFile, conditional.bytes)
+                    storeETag(r.cacheFile, effectiveETag(conditional.etag, conditional.lastModified))
+                    markFresh(r.remoteUrl)
+                    return FileInputStream(r.cacheFile)
+                }
+            } else if (r.cacheFile.isFile && storedETag != null) {
+                // Only a Last-Modified fallback tag: HEAD is cheaper than downloading.
+                val head = try {
+                    client.head(r.remoteUrl)
+                } catch (_: WebDavException) {
+                    null
+                }
+                if (head != null && effectiveETag(head.etag, head.lastModified) == storedETag) {
+                    log("openInputStream Last-Modified cache hit: ${r.remoteUrl}")
+                    markFresh(r.remoteUrl)
+                    return FileInputStream(r.cacheFile)
+                }
             }
             val response = client.get(r.remoteUrl)
             writeAtomically(r.cacheFile, response.bytes)
             storeETag(r.cacheFile, effectiveETag(response.etag, response.lastModified))
+            markFresh(r.remoteUrl)
             return FileInputStream(r.cacheFile)
         } catch (e: WebDavNotFoundException) {
             r.cacheFile.delete()
             storeETag(r.cacheFile, null)
+            freshUrl = null
             throw e
         } catch (e: IOException) {
             // Offline fallback: allow opening the last known good local copy
@@ -150,6 +217,7 @@ object WebDavSyncManager {
                     val etag = uploadOnce(r, bytes, getStoredETag(uri))
                     writeAtomically(r.cacheFile, bytes)
                     storeETag(r.cacheFile, etag)
+                    markFresh(r.remoteUrl)
                 } catch (e: WebDavConflictException) {
                     saveConflictCopy(r, bytes)
                     throw e
@@ -180,6 +248,7 @@ object WebDavSyncManager {
                     ?: client.head(r.remoteUrl)?.let { effectiveETag(it.etag, it.lastModified) }
                 writeAtomically(r.cacheFile, candidate)
                 storeETag(r.cacheFile, newETag)
+                markFresh(r.remoteUrl)
                 return
             } catch (e: WebDavConflictException) {
                 if (attempt == MAX_MERGE_ATTEMPTS - 1) {
