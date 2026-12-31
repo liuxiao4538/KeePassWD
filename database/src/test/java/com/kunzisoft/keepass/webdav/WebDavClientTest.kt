@@ -222,6 +222,24 @@ class WebDavClientTest {
     }
 
     @Test
+    fun conditionalPutSupportsUnquotedOpaqueEtag() {
+        // 坚果云 emits opaque unquoted ETags and rejects quoted If-Match with HTTP 412.
+        val s = startServer(etagValue = "mnQfsMdNOq7QjYgb2YovoQ")
+        try {
+            val client = WebDavClient(config(s.url))
+            assertThrows(WebDavConflictException::class.java) {
+                client.put(s.url, "new".toByteArray(), "stale-tag")
+            }
+            assertArrayEquals("vault-v1".toByteArray(), s.store.get())
+
+            client.put(s.url, "new".toByteArray(), "mnQfsMdNOq7QjYgb2YovoQ")
+            assertArrayEquals("new".toByteArray(), s.store.get())
+        } finally {
+            s.close()
+        }
+    }
+
+    @Test
     fun digestAuthWorks() {
         val s = startServer(auth = "Digest")
         try {

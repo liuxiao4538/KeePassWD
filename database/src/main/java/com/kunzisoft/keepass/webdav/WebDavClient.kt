@@ -3,9 +3,6 @@ package com.kunzisoft.keepass.webdav
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
-import java.net.HttpURLConnection
-import java.net.ProtocolException
 import java.net.URL
 import java.net.URLDecoder
 import java.security.MessageDigest
@@ -15,17 +12,28 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 import javax.net.ssl.HostnameVerifier
 import javax.xml.parsers.DocumentBuilderFactory
+import okhttp3.Credentials
+import okhttp3.MediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.RequestBody
 import org.w3c.dom.Element
-import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
- * Minimal WebDAV HTTP client backed by HttpURLConnection (no extra dependencies).
- * Supports Basic and Digest auth, ETag conditional writes, redirects, and strict TLS by default.
+ * WebDAV HTTP client backed by OkHttp.
+ *
+ * OkHttp is required because java.net.HttpURLConnection silently rewrites a
+ * PROPFIND request with a body to POST when writing the body stream, which
+ * makes compliant WebDAV servers (e.g. 坚果云 nginx) answer HTTP 501.
+ * OkHttp sends the exact requested verb and supports HTTP/1.1, Basic and
+ * Digest auth, ETag conditional writes, redirects and strict TLS by default.
  */
 class WebDavClient(private val config: WebDavConfig) {
 
@@ -41,6 +49,31 @@ class WebDavClient(private val config: WebDavConfig) {
     )
 
     private val digestNonceCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val client: OkHttpClient = buildClient()
+
+    private fun buildClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(config.connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        .readTimeout(config.readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        .writeTimeout(config.readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        // HTTP/1.1 avoids HTTP/2 authentication failures on some servers (Keepass2Android #747)
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .apply {
+            if (config.allowSelfSignedTls) {
+                val trustManager = object : X509TrustManager {
+                    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+                    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+                    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+                }
+                val sslContext = SSLContext.getInstance("TLS")
+                sslContext.init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
+                sslSocketFactory(sslContext.socketFactory, trustManager)
+                hostnameVerifier(HostnameVerifier { _, _ -> true })
+            }
+        }
+        .build()
 
     fun get(url: String): Response = execute("GET", url, null, null, allowNotFound = false)!!
 
@@ -108,15 +141,17 @@ class WebDavClient(private val config: WebDavConfig) {
         var digestChallenge: Map<String, String>? = null
 
         for (redirectCount in 0..MAX_REDIRECTS) {
-            val connection = openConnection(url, method)
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            depth?.let { connection.setRequestProperty("Depth", it.toString()) }
+            val requestBody: RequestBody? = body?.let { RequestBody.create(MediaType.parse(contentType), it) }
+            val builder = Request.Builder()
+                .url(url)
+                .header("Accept-Encoding", "identity")
+            depth?.let { builder.header("Depth", it.toString()) }
             if (expectedETag != null && method == "PUT") {
                 if (expectedETag.startsWith(LASTMOD_PREFIX)) {
                     // Servers that omit ETag: fall back to RFC 7232 date-based precondition.
                     val millis = expectedETag.removePrefix(LASTMOD_PREFIX).toLongOrNull()
                     if (millis != null) {
-                        connection.setRequestProperty(
+                        builder.header(
                             "If-Unmodified-Since",
                             SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).apply {
                                 timeZone = TimeZone.getTimeZone("GMT")
@@ -124,112 +159,101 @@ class WebDavClient(private val config: WebDavConfig) {
                         )
                     }
                 } else {
-                    // RFC 7232: entity-tags must be quoted; strip weak prefix for strong comparison.
+                    // RFC 7232 requires quoted entity-tags, but some servers (e.g. 坚果云)
+                    // issue opaque unquoted ETags and reject quoted If-Match with HTTP 412.
+                    // Mirror the quoting style of the ETag we received so CAS still works.
+                    val quoted = expectedETag.startsWith("\"") || expectedETag.startsWith("W/\"") ||
+                        expectedETag.contains('"')
                     val strongTag = expectedETag.removePrefix("W/").trim('"')
-                    connection.setRequestProperty("If-Match", "\"$strongTag\"")
+                    builder.header("If-Match", if (quoted) "\"$strongTag\"" else strongTag)
                 }
             } else if (method == "PUT") {
-                connection.setRequestProperty("If-None-Match", "*")
-            }
-            if (body != null) {
-                connection.doOutput = true
-                connection.setFixedLengthStreamingMode(body.size)
-                connection.setRequestProperty("Content-Type", contentType)
+                builder.header("If-None-Match", "*")
             }
             when (authScheme) {
-                "Basic" -> connection.setRequestProperty("Authorization", basicAuth())
+                "Basic" -> builder.header("Authorization", basicAuth())
                 "Digest" -> digestChallenge?.let {
-                    connection.setRequestProperty("Authorization", digestAuth(method, url, it))
+                    builder.header("Authorization", digestAuth(method, url, it))
                 }
             }
+            builder.method(method, requestBody)
+            val request = builder.build()
 
             val started = System.currentTimeMillis()
-            log("$method $url depth=$depth body=${body?.size ?: 0} auth=${WebDavLogger.maskAuth(connection.getRequestProperty("Authorization"))}")
+            log("$method ${request.url()} depth=$depth body=${body?.size ?: 0} auth=${WebDavLogger.maskAuth(request.header("Authorization"))}")
             try {
-                // Do NOT call connect() before writing a body: OkHttp's HttpURLConnection
-                // may dispatch headers before the body is attached, which some WebDAV
-                // servers (e.g.坚果云 nginx) answer with HTTP 501.
-                if (body != null) {
-                    connection.outputStream.use { out: OutputStream -> out.write(body) }
-                }
-                val status = connection.responseCode
-                log("$method $url -> HTTP $status in ${System.currentTimeMillis() - started}ms etag=${connection.getHeaderField("ETag")} lastModified=${connection.getHeaderField("Last-Modified")} wwwAuth=${connection.getHeaderField("WWW-Authenticate")}")
-                if (status in 300..399) {
-                    val location = connection.getHeaderField("Location")
-                        ?: throw WebDavException("Redirect without Location")
-                    val next = URL(URL(url), location).toString()
-                    // Never follow HTTPS -> HTTP downgrade unless explicitly allowed
-                    validateWebDavUrl(next, config.allowHttp)
-                    // Keep credentials only on the same origin
-                    if (URL(url).host.equals(URL(next).host, ignoreCase = true) &&
-                        URL(url).port == URL(next).port
-                    ) {
-                        // keep authScheme
-                    } else {
-                        authScheme = null
-                        digestChallenge = null
-                    }
-                    drainQuietly(connection)
-                    connection.disconnect()
-                    url = next
-                    continue
-                }
-
-                val challenge = connection.getHeaderField("WWW-Authenticate")
-                if (status == HttpURLConnection.HTTP_UNAUTHORIZED) {
-                    drainQuietly(connection)
-                    connection.disconnect()
-                    if (challenge != null && challenge.startsWith("Digest", ignoreCase = true) &&
-                        authScheme != "Digest"
-                    ) {
-                        digestChallenge = parseDigestChallenge(challenge)
-                        authScheme = "Digest"
+                val httpResponse = client.newCall(request).execute()
+                try {
+                    val status = httpResponse.code()
+                    log("$method ${request.url()} -> HTTP $status in ${System.currentTimeMillis() - started}ms etag=${httpResponse.header("ETag")} lastModified=${httpResponse.header("Last-Modified")} wwwAuth=${httpResponse.header("WWW-Authenticate")}")
+                    if (status in 300..399) {
+                        val location = httpResponse.header("Location")
+                            ?: throw WebDavException("Redirect without Location")
+                        val next = URL(URL(url), location).toString()
+                        // Never follow HTTPS -> HTTP downgrade unless explicitly allowed
+                        validateWebDavUrl(next, config.allowHttp)
+                        // Keep credentials only on the same origin
+                        if (URL(url).host.equals(URL(next).host, ignoreCase = true) &&
+                            URL(url).port == URL(next).port
+                        ) {
+                            // keep authScheme
+                        } else {
+                            authScheme = null
+                            digestChallenge = null
+                        }
+                        url = next
                         continue
                     }
-                    if (authScheme == null && config.username.isNotEmpty()) {
-                        authScheme = "Basic"
-                        continue
-                    }
-                    throw WebDavAuthException("Authentication failed (401)")
-                }
-                if (status == HttpURLConnection.HTTP_PRECON_FAILED ||
-                    status == HttpURLConnection.HTTP_CONFLICT
-                ) {
-                    drainQuietly(connection)
-                    connection.disconnect()
-                    throw WebDavConflictException("Remote database changed (HTTP $status)")
-                }
-                if (status == HttpURLConnection.HTTP_NOT_FOUND) {
-                    drainQuietly(connection)
-                    connection.disconnect()
-                    if (allowNotFound) return null
-                    throw WebDavNotFoundException("Remote file not found (404)")
-                }
-                if (status >= 400) {
-                    val message = try {
-                        String(readStream(connection.errorStream, MAX_ERROR_BODY.toLong()), Charsets.UTF_8).take(200)
-                    } catch (_: Exception) {
-                        ""
-                    }
-                    log("$method $url error body: ${message.take(300)}")
-                    connection.disconnect()
-                    throw WebDavHttpException(status, message)
-                }
 
-                val etag = connection.getHeaderField("ETag")
-                val lastModified = connection.getHeaderFieldDate("Last-Modified", 0L)
-                val bytes = when (method) {
-                    "HEAD" -> ByteArray(0)
-                    else -> readStream(connection.inputStream, MAX_FILE_SIZE)
+                    val challenge = httpResponse.header("WWW-Authenticate")
+                    if (status == 401) {
+                        if (challenge != null && challenge.startsWith("Digest", ignoreCase = true) &&
+                            authScheme != "Digest"
+                        ) {
+                            digestChallenge = parseDigestChallenge(challenge)
+                            authScheme = "Digest"
+                            continue
+                        }
+                        if (authScheme == null && config.username.isNotEmpty()) {
+                            authScheme = "Basic"
+                            continue
+                        }
+                        throw WebDavAuthException("Authentication failed (401)")
+                    }
+                    if (status == 412 || status == 409) {
+                        throw WebDavConflictException("Remote database changed (HTTP $status)")
+                    }
+                    if (status == 404) {
+                        if (allowNotFound) return null
+                        throw WebDavNotFoundException("Remote file not found (404)")
+                    }
+                    if (status >= 400) {
+                        val message = runCatching {
+                            httpResponse.body()?.string()?.take(MAX_ERROR_BODY)?.take(200).orEmpty()
+                        }.getOrDefault("")
+                        log("$method ${request.url()} error body: ${message.take(300)}")
+                        throw WebDavHttpException(status, message)
+                    }
+
+                    val etag = httpResponse.header("ETag")
+                    val lastModified = httpResponse.header("Last-Modified")?.let { parseHttpDate(it) } ?: 0L
+                    val bytes = when (method) {
+                        "HEAD" -> ByteArray(0)
+                        else -> readStream(
+                            httpResponse.body()?.byteStream()
+                                ?: throw WebDavException("Empty response body for $url"),
+                            MAX_FILE_SIZE
+                        )
+                    }
+                    if (method == "GET" && bytes.isEmpty()) {
+                        throw WebDavException("Empty response from server for $url")
+                    }
+                    return Response(bytes, etag, lastModified)
+                } finally {
+                    httpResponse.close()
                 }
-                connection.disconnect()
-                if (method == "GET" && bytes.isEmpty()) {
-                    throw WebDavException("Empty response from server for $url")
-                }
-                return Response(bytes, etag, lastModified)
             } catch (e: IOException) {
-                log("$method $url EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
-                connection.disconnect()
+                log("$method ${request.url()} EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
                 if (e is WebDavException) throw e
                 throw WebDavException("WebDAV $method failed for $url: ${e.message}", e)
             }
@@ -237,60 +261,8 @@ class WebDavClient(private val config: WebDavConfig) {
         throw WebDavException("Too many redirects for $url")
     }
 
-    private fun openConnection(url: String, method: String): HttpURLConnection {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        connection.instanceFollowRedirects = false
-        setRequestMethod(connection, method)
-        connection.connectTimeout = config.connectTimeoutMs
-        connection.readTimeout = config.readTimeoutMs
-        connection.useCaches = false
-        if (connection is HttpsURLConnection && config.allowSelfSignedTls) {
-            applyPermissiveTls(connection)
-        }
-        return connection
-    }
-
-    /**
-     * Desktop JDK HttpURLConnection whitelists only GET/POST/HEAD/OPTIONS/PUT/DELETE/TRACE
-     * and rejects WebDAV methods such as PROPFIND. Android's OkHttp-backed implementation
-     * accepts arbitrary verbs, so the reflective fallback only kicks in on JVM runtimes
-     * (unit tests / desktop tooling).
-     */
-    private fun setRequestMethod(connection: HttpURLConnection, method: String) {
-        try {
-            connection.requestMethod = method
-            return
-        } catch (e: ProtocolException) {
-            var clazz: Class<*>? = connection.javaClass
-            while (clazz != null) {
-                val field = runCatching { clazz.getDeclaredField("method") }.getOrNull()
-                if (field != null && field.type == String::class.java) {
-                    field.isAccessible = true
-                    field.set(connection, method)
-                    return
-                }
-                clazz = clazz.superclass
-            }
-            throw e
-        }
-    }
-
-    private fun applyPermissiveTls(connection: HttpsURLConnection) {
-        val trustManager = object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        }
-        val sslContext = SSLContext.getInstance("TLS")
-        sslContext.init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
-        connection.sslSocketFactory = sslContext.socketFactory
-        connection.hostnameVerifier = HostnameVerifier { _, _ -> true }
-    }
-
-    private fun basicAuth(): String {
-        val raw = "${config.username}:${config.password}".toByteArray(Charsets.UTF_8)
-        return "Basic " + android.util.Base64.encodeToString(raw, android.util.Base64.NO_WRAP)
-    }
+    private fun basicAuth(): String =
+        Credentials.basic(config.username, config.password, Charsets.UTF_8)
 
     private fun digestAuth(method: String, url: String, challenge: Map<String, String>): String {
         val realm = challenge["realm"].orEmpty()
@@ -478,14 +450,6 @@ class WebDavClient(private val config: WebDavConfig) {
             }
         }
         return null
-    }
-
-    private fun drainQuietly(connection: HttpURLConnection) {
-        try {
-            readStream(connection.errorStream, MAX_ERROR_BODY.toLong())
-        } catch (_: Exception) {
-            // ignore
-        }
     }
 
     private fun readStream(input: InputStream, limit: Long): ByteArray {

@@ -1,3 +1,11 @@
+KeePassDX-WebDAV(4.6.3-webdav-test5)
+ * Fix HTTP 501 on PROPFIND: HttpURLConnection rewrites a PROPFIND request with a body to POST; switch WebDavClient transport to OkHttp 3.14.9 (exact verbs, HTTP/1.1, minSdk 19)
+ * Fix HTTP 412 on conditional PUT against 坚果云: mirror the quoting style of the ETag received (opaque unquoted tags sent verbatim, RFC 7232 quoted tags quoted)
+ * Add conditionalPutSupportsUnquotedOpaqueEtag unit test (122 tests pass)
+ * Verified end-to-end against real 坚果云 WebDAV: PROPFIND 207, HEAD/GET .kdbx, conditional create and If-Match update, cleanup
+ * Remove JVM --add-opens workaround (OkHttp supports PROPFIND natively)
+ * Change versionCode (46305) and versionName (4.6.3-webdav-test5)
+
 KeePassDX-WebDAV(4.6.3-webdav-test4)
  * Add opt-in Dev mode with local WebDAV debug log (view / share / clear), credentials never logged
  * Add PROPFIND fallback to minimal allprop on HTTP 501/400/405 for strict nginx / 坚果云 WebDAV

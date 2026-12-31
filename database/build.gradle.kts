@@ -45,18 +45,13 @@ android {
     }
 }
 
-tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
-    // Desktop JDK restricts HttpURLConnection.requestMethod to a fixed whitelist;
-    // WebDavClient uses a reflective fallback for PROPFIND in JVM unit tests.
-    // Android's OkHttp-backed implementation needs no opens.
-    jvmArgs("--add-opens=java.base/java.net=ALL-UNNAMED")
-}
-
 dependencies {
     // Time
     implementation(libs.joda.time)
     // Apache Commons
     implementation(libs.commons.io)
+    // WebDAV: HttpURLConnection rewrites PROPFIND with a body to POST; OkHttp sends exact verbs
+    implementation("com.squareup.okhttp3:okhttp:3.14.9")
 
     api(project(":crypto"))
 

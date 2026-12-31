@@ -10,11 +10,56 @@
 | `4.6.3-webdav-test2` | `e91eb02` | PROPFIND 目录浏览器与文件选择，修复严重交互缺陷 | 120 项单元测试通过 | [Release test2](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test2) |
 | `4.6.3-webdav-test2` (docs) | `727138b` | 补齐仓库迭代与增删修改说明 | — | `WEBDAV-ITERATIONS.md`、`CHANGELOG` |
 | `4.6.3-webdav-test3` | — | 修复按钮崩溃回首页与配置丢失、三按钮职责分离、真正更新版本号 | 120 项单元测试通过 | [Release test3](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test3) |
-| `4.6.3-webdav-test4` | 本提交 | 开发模式与本地诊断日志、WebDAV PROPFIND 兼容加固 | 121 项单元测试通过 | [Release test4](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test4) |
+| `4.6.3-webdav-test4` | — | 开发模式与本地诊断日志、WebDAV PROPFIND 兼容加固 | 121 项单元测试通过 | [Release test4](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test4) |
+| `4.6.3-webdav-test5` | 本提交 | 改用 OkHttp 修复 PROPFIND 501、适配坚果云无引号 ETag 修复 PUT 412；真实坚果云端到端验证通过 | 122 项单元测试通过 | [Release test5](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test5) |
 
 ---
 
-## 二、`4.6.3-webdav-test4`（当前版本）
+## 二、`4.6.3-webdav-test5`（当前版本）
+
+### 背景：开发模式日志定位到两个真实协议故障
+
+用户开启开发模式后提供日志：
+
+```text
+PROPFIND https://dav.jianguoyun.com/dav/KeePass/ depth=1 body=165 auth=-
+PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=null
+```
+
+在沙箱用用户提供的坚果云凭据抓 TLS 明文复现，发现 **`java.net.HttpURLConnection` 在写 PROPFIND 请求体时把请求行静默改成了 `POST /dav/KeePass/ HTTP/1.1`**（`getOutputStream()` 的内部行为），nginx WebDAV 对 POST 返回 501；而不带 body 时方法虽是 PROPFIND，坚果云又要求 PROPFIND 必须带 XML body，返回 403 `OperationNotAllowed`。
+
+修复后继续端到端验证，又发现坚果云 `If-Match` 的一个非标准行为：它发出的 ETag 是不带引号的 opaque 值（如 `mnQfsMdNOq7QjYgb2YovoQ`），按 RFC 7232 加引号后返回 412，原样发送则返回 204。
+
+### 修复（Fix）
+
+| 问题 | 根因 | 修复 |
+|---|---|---|
+| `PROPFIND` 恒返回 501 | `HttpURLConnection.getOutputStream()` 将带 body 的 `PROPFIND` 改写为 `POST` | `WebDavClient` 传输层改用 OkHttp 3.14.9：`Request.Builder().method("PROPFIND", body)` 原样发送；强制 HTTP/1.1（规避 K2A #747）；OkHttp 3.14.9 支持 minSdk 19 |
+| `If-Match` 条件更新恒返回 412 | 坚果云 ETag 不带引号，拒绝带引号的 `If-Match` | 按收到的 ETag 原始格式镜像引号风格：标准带引号 ETag 仍发 `"tag"`，opaque 无引号标签原样发送；CAS 保护不减弱 |
+| 无谓的 `allprop` 回退 | 501 被误判为 PROPFIND 请求体兼容问题，重试仍发 POST | 传输层修复后保留回退作为严格 nginx 的兜底，不再被触发 |
+
+### 新增（Add）
+
+- `database/build.gradle.kts`：`implementation("com.squareup.okhttp3:okhttp:3.14.9")`。
+- `WebDavClientTest.conditionalPutSupportsUnquotedOpaqueEtag`：验证无引号 opaque ETag 的 CAS 冲突检测与条件更新，全库 **122 项测试通过**。
+- **真实坚果云端到端验证**（临时探针，已删除，不触碰用户 `.kdbx`）：
+  - `PROPFIND /dav/KeePass/` → 207，列出 `KeePass.kdbx`（291297 B）、`密码.kdbx`（304182 B）、`keepassxc-browser_settings.json`，大小与 ETag 解析正确；
+  - `HEAD` / `GET KeePass.kdbx` → 200，291297 字节，KDBX 文件头正确；
+  - `PUT` + `If-None-Match: *` 创建探针 → 成功；`GET` 获取 ETag → `PUT` + `If-Match` 条件更新 → 成功；`DELETE` 清理 → 204。
+
+### 修改（Change）
+
+- `WebDavClient`：移除 `HttpURLConnection` / `setRequestMethod()` 反射 hack / `drainQuietly()` / `openConnection()` / `applyPermissiveTls()`，改用 `OkHttpClient` + `okhttp3.Request/Response`；`basicAuth()` 改用 `Credentials.basic(..., UTF_8)`；保留 Basic/Digest 认证、重定向同源策略、ETag CAS、0 字节防护、XXE 防护与全部日志字段。
+- `database/build.gradle.kts`：移除 `--add-opens=java.base/java.net=ALL-UNNAMED`（OkHttp 原生支持 PROPFIND）。
+- `app/build.gradle.kts`：`versionCode=46305`，`versionName=4.6.3-webdav-test5`。
+
+### 删除（Remove）
+
+- 移除 JVM 单测的 `--add-opens` 反射开放参数及 `WebDavClient.setRequestMethod()` 反射回退代码。
+
+---
+
+## 三、`4.6.3-webdav-test4`（已归档）
 
 ### 背景：用户实测「无法连接服务器」与开发模式诉求
 
@@ -47,11 +92,11 @@
 ### 已知限制与后续验证
 
 - 日志中的 URL 若包含邮箱用户名（例如坚果云路径），邮箱会明文出现在**应用私有**日志中；分享前请自行检查。
-- 本版仍需用户开启开发模式复现「无法连接服务器」并导出日志，才能进一步区分是认证（401 / 应用专用密码）、权限（403 / 二次验证）、频率限制（503）、TLS 还是 `PROPFIND` 兼容问题。
+- 本版的用户日志成功定位到 `PROPFIND → HTTP 501`，已在 `4.6.3-webdav-test5` 中修复。
 
 ---
 
-## 三、`4.6.3-webdav-test3`（已归档）
+## 四、`4.6.3-webdav-test3`（已归档）
 
 ### 修复（Fix）—— 用户实测「三个按钮都回首页且配置未保存」
 
@@ -83,7 +128,7 @@
 
 ---
 
-## 四、`4.6.3-webdav-test2`
+## 五、`4.6.3-webdav-test2`
 
 ### 新增（Add）
 
@@ -129,7 +174,7 @@
 
 ---
 
-## 五、`4.6.3-webdav-test1`（初版）
+## 六、`4.6.3-webdav-test1`（初版）
 
 ### 新增（Add）
 - `INTERNET` 权限与 WebDAV 设置页、首页入口、偏好设置入口（`AndroidManifest.xml`、`WebDavSettingsActivity.kt`、`MainPreferenceFragment.kt`、`preferences.xml`、`activity_file_selection.xml`）。
@@ -150,7 +195,7 @@
 
 ---
 
-## 六、文件级统计
+## 七、文件级统计
 
 | 版本 | 文件数 | 新增行 | 删除行 |
 |---|---|---|---|
@@ -158,8 +203,9 @@
 | `4.6.3-webdav-test2` | 15 | +708 | -40 |
 | `4.6.3-webdav-test3` | 8 | +约130 | -约40 |
 | `4.6.3-webdav-test4` | 12 | +266 | -19 |
+| `4.6.3-webdav-test5` | 6 | +207 | -176 |
 
-## 七、迭代约定
+## 八、迭代约定
 
 后续每次改动遵循同一流程：
 1. 代码改动 + 单元测试：`:database:testDebugUnitTest :app:assembleLibreDebug` 全绿。
