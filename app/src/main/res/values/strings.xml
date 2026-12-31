@@ -846,4 +846,7 @@
     <string name="webdav_browser_no_database">No .kdbx database in this directory</string>
     <string name="webdav_browser_select_hint">Select a .kdbx database to open</string>
     <string name="webdav_browser_error">Unable to list directory</string>
+    <string name="webdav_save_failed">Failed to save WebDAV settings</string>
+    <string name="webdav_test_success">Connection succeeded</string>
+    <string name="webdav_test_failed">Connection failed</string>
 </resources>

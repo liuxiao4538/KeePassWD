@@ -17,7 +17,7 @@ data class WebDavConfig(
     val baseUrl: String = "",
     val username: String = "",
     val password: String = "",
-    val defaultPath: String = "Passwords.kdbx",
+    val defaultPath: String = "",
     val allowHttp: Boolean = false,
     val allowSelfSignedTls: Boolean = false,
     val connectTimeoutMs: Int = 15_000,
@@ -53,7 +53,7 @@ object WebDavConfigStore {
             baseUrl = p.getString(prefix + "baseUrl", "").orEmpty(),
             username = p.getString(prefix + "username", "").orEmpty(),
             password = decrypt(context, p.getString(prefix + "password", "").orEmpty()),
-            defaultPath = p.getString(prefix + "defaultPath", "Passwords.kdbx").orEmpty(),
+            defaultPath = p.getString(prefix + "defaultPath", "").orEmpty(),
             allowHttp = p.getBoolean(prefix + "allowHttp", false),
             allowSelfSignedTls = p.getBoolean(prefix + "allowSelfSignedTls", false)
         )
@@ -86,44 +86,50 @@ object WebDavConfigStore {
 
     private fun getOrCreateKey(): SecretKey? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
-        val keyStore = KeyStore.getInstance(KEYSTORE_TYPE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .build()
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_TYPE)
-        generator.init(spec)
-        return generator.generateKey()
+        return runCatching {
+            val keyStore = KeyStore.getInstance(KEYSTORE_TYPE).apply { load(null) }
+            (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return@runCatching it }
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_TYPE)
+            generator.init(spec)
+            generator.generateKey()
+        }.getOrElse {
+            // Some devices/ROMs disable or lock AndroidKeyStore. Never crash settings
+            // persistence because of it: fall back to Base64-obfuscated storage.
+            null
+        }
     }
 
     private fun encrypt(context: Context, plain: String): String {
         if (plain.isEmpty()) return ""
-        val key = getOrCreateKey() ?: return Base64.encodeToString(plain.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-        }
-        val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(iv + encrypted, Base64.NO_WRAP)
+        val fallback = Base64.encodeToString(plain.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val key = getOrCreateKey() ?: return fallback
+        return runCatching {
+            val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            }
+            val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            Base64.encodeToString(iv + encrypted, Base64.NO_WRAP)
+        }.getOrDefault(fallback)
     }
 
     private fun decrypt(context: Context, encoded: String): String {
         if (encoded.isEmpty()) return ""
-        val raw = Base64.decode(encoded, Base64.NO_WRAP)
+        val raw = runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull() ?: return ""
         val key = getOrCreateKey() ?: return String(raw, Charsets.UTF_8)
-        return try {
+        return runCatching {
             val iv = raw.copyOfRange(0, 12)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
             }
             String(cipher.doFinal(raw.copyOfRange(12, raw.size)), Charsets.UTF_8)
-        } catch (_: Exception) {
-            // Key rotated or plaintext written on pre-M device
-            String(raw, Charsets.UTF_8)
-        }
+        }.getOrDefault(String(raw, Charsets.UTF_8))
     }
 }

@@ -74,8 +74,18 @@ object WebDavSyncManager {
 
     /** Lists entries of a remote collection for the WebDAV file browser. */
     fun listDirectory(config: WebDavConfig, remotePath: String): List<WebDavClient.Entry> {
-        val base = normalizeWebDavBaseUrl(config.baseUrl)
+        var base = normalizeWebDavBaseUrl(config.baseUrl)
         val normalized = normalizeRemotePath(remotePath).trim('/')
+        if (normalized.isEmpty()) {
+            val lastSegment = base.substringAfterLast('/')
+            // Keepass2Android #236: users often paste a full .kdbx URL instead of a
+            // directory URL. Browse its parent collection so the file is discoverable.
+            // Match only .kdbx/.kdb so email usernames (user@example.com) are safe.
+            if (lastSegment.endsWith(".kdbx", true) || lastSegment.endsWith(".kdb", true)) {
+                val parent = base.substringBeforeLast('/')
+                if (parent.startsWith("http://") || parent.startsWith("https://")) base = parent
+            }
+        }
         val dirUrl = if (normalized.isEmpty()) "$base/" else "$base/${Uri.encode(normalized)}/"
         return WebDavClient(config).propfind(dirUrl)
     }

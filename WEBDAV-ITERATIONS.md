@@ -8,11 +8,44 @@
 |---|---|---|---|---|
 | `4.6.3-webdav-test1` | `72bc8d7` | 首次内置 WebDAV 同步层（ETag 条件写、冲突合并） | 117 项单元测试通过 | [Release test1](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test1) |
 | `4.6.3-webdav-test2` | `e91eb02` | PROPFIND 目录浏览器与文件选择，修复严重交互缺陷 | 120 项单元测试通过 | [Release test2](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test2) |
-| `4.6.3-webdav-test2` (docs) | 本提交 | 补齐仓库迭代与增删修改说明 | — | `WEBDAV-ITERATIONS.md`、`CHANGELOG` |
+| `4.6.3-webdav-test2` (docs) | `727138b` | 补齐仓库迭代与增删修改说明 | — | `WEBDAV-ITERATIONS.md`、`CHANGELOG` |
+| `4.6.3-webdav-test3` | 本提交 | 修复按钮崩溃回首页与配置丢失、三按钮职责分离、真正更新版本号 | 120 项单元测试通过 | [Release test3](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test3) |
 
 ---
 
-## 二、`4.6.3-webdav-test2`（当前版本）
+## 二、`4.6.3-webdav-test3`（当前版本）
+
+### 修复（Fix）—— 用户实测「三个按钮都回首页且配置未保存」
+
+**根因**：`WebDavConfigStore.save()` 在写入 SharedPreferences 之前调用 `encrypt()` → `getOrCreateKey()`。部分设备/ROM 的 AndroidKeyStore 不可用或被锁定，该方法抛异常；而 `WebDavConfigStore.load()` 在密码为空时直接返回，不触碰 Keystore，所以设置页能正常打开，但**任意按钮一触发 `saveConfig()` 就崩溃回首页，且 SharedPreferences 未写入**，重进界面又是空的。
+
+| 修复项 | 改动 |
+|---|---|
+| Keystore 崩溃 | `getOrCreateKey()` / `encrypt()` / `decrypt()` 全部 `runCatching`，Keystore 不可用时降级 Base64 存储，永不抛异常 |
+| 按钮崩溃 | `WebDavSettingsActivity` 三个按钮与 `saveConfig()` 全部捕获异常并写入 `statusText`，不再崩溃 |
+| 版本号未变 | `app/build.gradle.kts`：`versionCode 46300 → 46303`，`versionName 4.6.3 → 4.6.3-webdav-test3` |
+
+### 新增（Add）
+
+- 明确的结果文案：`webdav_save_failed`（保存失败）、`webdav_test_success`（连接成功）、`webdav_test_failed`（连接失败），中英文资源。
+- 参考 Keepass2Android #236：用户粘贴完整 `.kdbx` URL 时，`WebDavSyncManager.listDirectory()` 自动退到其父目录列目录；仅匹配 `.kdbx`/`.kdb`，避免误伤邮箱用户名路径（Strongbox #856）。
+
+### 修改（Change）
+
+- **测试连接**：只验证服务器连通性与凭据，显示 `连接成功: OK (N items, M .kdbx)` 或 `连接失败: 原因`，**留在设置页**。
+- **保存设置**：只保存配置，显示 `WebDAV 设置已保存` 或 `保存失败: 原因`，**绝不跳转**。
+- **保存并选择数据库**：保存成功后进入 `WebDavFileBrowserActivity`，且**不 `finish()` 设置页**，返回时回到设置而非首页。
+- `WebDavConfig.defaultPath` 默认值从 `Passwords.kdbx` 改为空字符串（根目录），避免误导。
+- 参考 KeePassium / Strongbox 的「连接 → 列目录 → 选数据库」流程，认证与浏览分离，目录浏览统一走 PROPFIND。
+
+### 删除（Remove）
+
+- 移除 `saveConfig()` 向 UI 抛出 `IllegalArgumentException` 的行为；改为内联错误提示。
+- 移除 `saveAndBrowse()` 中的 `finish()`，避免返回时落回主页。
+
+---
+
+## 三、`4.6.3-webdav-test2`
 
 ### 新增（Add）
 
@@ -58,7 +91,7 @@
 
 ---
 
-## 三、`4.6.3-webdav-test1`（初版）
+## 四、`4.6.3-webdav-test1`（初版）
 
 ### 新增（Add）
 - `INTERNET` 权限与 WebDAV 设置页、首页入口、偏好设置入口（`AndroidManifest.xml`、`WebDavSettingsActivity.kt`、`MainPreferenceFragment.kt`、`preferences.xml`、`activity_file_selection.xml`）。
@@ -79,14 +112,15 @@
 
 ---
 
-## 四、文件级统计
+## 五、文件级统计
 
 | 版本 | 文件数 | 新增行 | 删除行 |
 |---|---|---|---|
 | `4.6.3-webdav-test1` | 20 | +1349 | -11 |
 | `4.6.3-webdav-test2` | 15 | +708 | -40 |
+| `4.6.3-webdav-test3` | 8 | +约130 | -约40 |
 
-## 五、迭代约定
+## 六、迭代约定
 
 后续每次改动遵循同一流程：
 1. 代码改动 + 单元测试：`:database:testDebugUnitTest :app:assembleLibreDebug` 全绿。

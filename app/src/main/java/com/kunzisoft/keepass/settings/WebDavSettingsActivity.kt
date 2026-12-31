@@ -13,6 +13,12 @@ import com.kunzisoft.keepass.webdav.WebDavConfigStore
 import com.kunzisoft.keepass.webdav.WebDavSyncManager
 import java.util.concurrent.Executors
 
+/**
+ * Three independent actions, none of which silently returns to the home screen:
+ * - Test connection: verify server/credentials, always stay here
+ * - Save settings: persist and show success/failure, always stay here
+ * - Save and browse: persist, then open the WebDAV file browser
+ */
 class WebDavSettingsActivity : AppCompatActivity() {
 
     private lateinit var urlInput: EditText
@@ -36,7 +42,10 @@ class WebDavSettingsActivity : AppCompatActivity() {
         allowSelfSignedCheck = findViewById(R.id.webdav_allow_self_signed)
         statusText = findViewById(R.id.webdav_status_text)
 
-        val saved = WebDavConfigStore.load(this)
+        val saved = runCatching { WebDavConfigStore.load(this) }.getOrElse {
+            statusText.text = "${getString(R.string.webdav_save_failed)}: ${it.message}"
+            WebDavConfig()
+        }
         urlInput.setText(saved.baseUrl)
         usernameInput.setText(saved.username)
         passwordInput.setText(saved.password)
@@ -45,10 +54,7 @@ class WebDavSettingsActivity : AppCompatActivity() {
         allowSelfSignedCheck.isChecked = saved.allowSelfSignedTls
 
         findViewById<Button>(R.id.webdav_test_button).setOnClickListener { testConnection() }
-        findViewById<Button>(R.id.webdav_save_button).setOnClickListener {
-            saveConfig()
-            Toast.makeText(this, R.string.webdav_saved, Toast.LENGTH_SHORT).show()
-        }
+        findViewById<Button>(R.id.webdav_save_button).setOnClickListener { saveSettings() }
         findViewById<Button>(R.id.webdav_open_button).setOnClickListener { saveAndBrowse() }
     }
 
@@ -61,53 +67,63 @@ class WebDavSettingsActivity : AppCompatActivity() {
         baseUrl = urlInput.text.toString().trim(),
         username = usernameInput.text.toString().trim(),
         password = passwordInput.text.toString(),
-        defaultPath = pathInput.text.toString().trim().ifEmpty { "Passwords.kdbx" },
+        defaultPath = pathInput.text.toString().trim(),
         allowHttp = allowHttpCheck.isChecked,
         allowSelfSignedTls = allowSelfSignedCheck.isChecked
     )
 
-    private fun saveConfig(): WebDavConfig {
+    /** Never throws: reports errors inline so no button can crash back to home. */
+    private fun saveConfig(): WebDavConfig? {
         val config = buildConfig()
         if (config.baseUrl.isEmpty()) {
             statusText.text = getString(R.string.webdav_need_config)
-            throw IllegalArgumentException("WebDAV URL is empty")
+            return null
         }
-        WebDavConfigStore.save(this, config)
-        return config
+        val result = runCatching { WebDavConfigStore.save(this, config) }
+        result.onFailure { e ->
+            statusText.text = "${getString(R.string.webdav_save_failed)}: ${e.message}"
+        }
+        return if (result.isSuccess) config else null
+    }
+
+    private fun startingFolder(defaultPath: String): String {
+        val trimmed = defaultPath.trim().trimStart('/')
+        return when {
+            trimmed.isEmpty() || trimmed.endsWith('/') -> trimmed.trimEnd('/')
+            else -> trimmed.substringBeforeLast('/')
+        }
+    }
+
+    private fun saveSettings() {
+        val config = saveConfig() ?: return
+        statusText.text = getString(R.string.webdav_saved)
+        Toast.makeText(this, R.string.webdav_saved, Toast.LENGTH_SHORT).show()
     }
 
     private fun testConnection() {
-        val config = try {
-            saveConfig()
-        } catch (_: IllegalArgumentException) {
-            return
-        }
+        val config = saveConfig() ?: return
         statusText.text = getString(R.string.webdav_testing)
+        val folder = startingFolder(config.defaultPath)
         executor.execute {
-            val result = runCatching {
-                WebDavSyncManager.testConnection(config, config.defaultPath)
-            }
+            val result = runCatching { WebDavSyncManager.testConnection(config, folder) }
             runOnUiThread {
-                statusText.text = result.getOrElse { e ->
-                    "${e.javaClass.simpleName}: ${e.message}"
-                }
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                statusText.text = result.fold(
+                    onSuccess = { "${getString(R.string.webdav_test_success)}: $it" },
+                    onFailure = { "${getString(R.string.webdav_test_failed)}: ${it.message}" }
+                )
             }
         }
     }
 
     private fun saveAndBrowse() {
-        val config = try {
-            saveConfig()
-        } catch (_: IllegalArgumentException) {
-            return
+        val config = saveConfig() ?: return
+        try {
+            // Keep this activity on the back stack so returning from the browser
+            // lands on settings, never unexpectedly on the home screen.
+            WebDavFileBrowserActivity.launch(this, startingFolder(config.defaultPath))
+        } catch (e: Exception) {
+            statusText.text = "${getString(R.string.webdav_browser_error)}: ${e.message}"
         }
-        val startingFolder = config.defaultPath.trim().trimStart('/').let { path ->
-            when {
-                path.isEmpty() || path.endsWith('/') -> path.trimEnd('/')
-                else -> path.substringBeforeLast('/')
-            }
-        }
-        WebDavFileBrowserActivity.launch(this, startingFolder)
-        finish()
     }
 }

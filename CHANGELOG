@@ -1,3 +1,12 @@
+KeePassDX-WebDAV(4.6.3-webdav-test3)
+ * Fix crash-to-home and lost settings on all three buttons: AndroidKeyStore failure during save is now caught with Base64 fallback
+ * Fix versionName (4.6.3-webdav-test3) and versionCode (46303) so the installed APK is distinguishable
+ * Change Test connection to verify server/credentials only and stay on the settings screen with explicit success/failure
+ * Change Save settings to persist only and show "saved" or "failed", never navigate away
+ * Change Save and browse to open the WebDAV file browser without finishing settings
+ * Add fallback to parent directory when the user pastes a full .kdbx URL (Keepass2Android #236), avoiding email-username false positives
+ * Remove default "Passwords.kdbx" path assumption and uncaught IllegalArgumentException in saveConfig
+
 KeePassDX-WebDAV(4.6.3-webdav-test2)
  * Add WebDAV directory browser with PROPFIND Depth:1 (RFC 4918, XXE-safe) to pick real .kdbx/.kdb files
  * Add listDirectory / ensureCached / effectiveETag and 3 protocol unit tests (120 tests pass)

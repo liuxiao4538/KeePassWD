@@ -812,4 +812,7 @@
     <string name="webdav_browser_no_database">此目录中没有 .kdbx 密码库</string>
     <string name="webdav_browser_select_hint">请选择 .kdbx 密码库打开</string>
     <string name="webdav_browser_error">无法读取目录</string>
+    <string name="webdav_save_failed">保存失败</string>
+    <string name="webdav_test_success">连接成功</string>
+    <string name="webdav_test_failed">连接失败</string>
 </resources>
