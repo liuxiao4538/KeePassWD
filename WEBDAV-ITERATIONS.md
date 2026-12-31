@@ -1,19 +1,19 @@
 # WebDAV 内置同步 · Fork 迭代与变更说明
 
-> 本文件记录 `liuxiao4538/KeePassDX` 相对上游 `4.6.3` 的 WebDAV 迭代。按**新增（Add）/ 修改（Change）/ 删除（Remove）/ 修复（Fix）**分类，便于逐版回溯。设计依据与外部故障案例见 Obsidian 资料库 `KeePassDX-WebDAV-研究.obsidian`（入口 `[[00-总览与结论]]`）。
+> 本文件记录 `liuxiao4538/KeePassWD` 相对上游 `4.6.3` 的 WebDAV 迭代。按**新增（Add）/ 修改（Change）/ 删除（Remove）/ 修复（Fix）**分类，便于逐版回溯。设计依据与外部故障案例见 Obsidian 资料库 `KeePassDX-WebDAV-研究.obsidian`（入口 `[[00-总览与结论]]`）。
 
 ## 一、迭代总览
 
 | 版本 | Commit | 主题 | 测试 | 产物 |
 |---|---|---|---|---|
-| `4.6.3-webdav-test1` | `72bc8d7` | 首次内置 WebDAV 同步层（ETag 条件写、冲突合并） | 117 项单元测试通过 | [Release test1](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test1) |
-| `4.6.3-webdav-test2` | `e91eb02` | PROPFIND 目录浏览器与文件选择，修复严重交互缺陷 | 120 项单元测试通过 | [Release test2](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test2) |
+| `4.6.3-webdav-test1` | `72bc8d7` | 首次内置 WebDAV 同步层（ETag 条件写、冲突合并） | 117 项单元测试通过 | [Release test1](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test1) |
+| `4.6.3-webdav-test2` | `e91eb02` | PROPFIND 目录浏览器与文件选择，修复严重交互缺陷 | 120 项单元测试通过 | [Release test2](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test2) |
 | `4.6.3-webdav-test2` (docs) | `727138b` | 补齐仓库迭代与增删修改说明 | — | `WEBDAV-ITERATIONS.md`、`CHANGELOG` |
-| `4.6.3-webdav-test3` | — | 修复按钮崩溃回首页与配置丢失、三按钮职责分离、真正更新版本号 | 120 项单元测试通过 | [Release test3](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test3) |
-| `4.6.3-webdav-test4` | — | 开发模式与本地诊断日志、WebDAV PROPFIND 兼容加固 | 121 项单元测试通过 | [Release test4](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test4) |
-| `4.6.3-webdav-test5` | `5599382` | 改用 OkHttp 修复 PROPFIND 501、适配坚果云无引号 ETag 修复 PUT 412；真实坚果云端到端验证通过 | 122 项单元测试通过 | [Release test5](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test5) |
-| `4.6.3-webdav-test6` | `46ae0ba` | 修复状态栏碰撞、应用与界面显示名称改为 KeePassWD | 122 项单元测试通过 | [Release test6](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test6) |
-| `4.6.3-webdav-test7` | `cbe4c85` | 直连坚果云读写提速：连接池复用、预认证 Basic、条件 GET 304、点击预取 | 126 项单元测试通过 | [Release test7](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test7) |
+| `4.6.3-webdav-test3` | `eea164c` | 修复按钮崩溃回首页与配置丢失、三按钮职责分离、真正更新版本号 | 120 项单元测试通过 | [Release test3](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test3) |
+| `4.6.3-webdav-test4` | `2ee7c48` | 开发模式与本地诊断日志、WebDAV PROPFIND 兼容加固 | 121 项单元测试通过 | [Release test4](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test4) |
+| `4.6.3-webdav-test5` | `5599382` | 改用 OkHttp 修复 PROPFIND 501、适配坚果云无引号 ETag 修复 PUT 412；真实坚果云端到端验证通过 | 122 项单元测试通过 | [Release test5](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test5) |
+| `4.6.3-webdav-test6` | `46ae0ba` | 修复状态栏碰撞、应用与界面显示名称改为 KeePassWD | 122 项单元测试通过 | [Release test6](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test6) |
+| `4.6.3-webdav-test7` | `cbe4c85` | 直连坚果云读写提速：连接池复用、预认证 Basic、条件 GET 304、点击预取 | 126 项单元测试通过 | [Release test7](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test7) |
 
 ---
 

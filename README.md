@@ -1,102 +1,55 @@
-# Android KeePassDX
+# KeePassWD
 
-<img alt="KeePassDX Icon" src="https://raw.githubusercontent.com/Kunzisoft/KeePassDX/master/art/icon.png"> **Lightweight password safe and manager for Android**, KeePassDX allows editing encrypted data in a single file in KeePass format and fill in the forms in a secure way.
+<img alt="KeePassWD" src="https://raw.githubusercontent.com/Kunzisoft/KeePassDX/master/art/icon.png" width="96"> **基于 [KeePassDX](https://github.com/Kunzisoft/KeePassDX) 的 Android 密码管理器，内置 WebDAV 直连同步。**
 
-<img alt="KeePassDX Screenshot" src="https://raw.githubusercontent.com/Kunzisoft/KeePassDX/master/art/screen.jpg" width="220">
+应用显示名称与界面显示名称均为 **KeePassWD**，可与原版 KeePassDX 并存安装。打开密码库时**无需再启动 DAVx5 或 SAF 挂载**，直接在应用内浏览 WebDAV 目录、选择 `.kdbx` / `.kdb` 文件并读写；支持坚果云等 WebDAV 服务。
 
-### Features
+> 本仓库是 `Kunzisoft/KeePassDX` 的 fork，基线版本 `4.6.3`，仅新增/改造 WebDAV 与品牌显示相关能力，并持续同步上游更新。上游更新策略见 [UPSTREAM-SYNC.md](UPSTREAM-SYNC.md)。
 
- - **Passkeys** for authentication and **local storage of private keys**.
- - **Biometric recognition** for fast unlocking (fingerprint / face unlock / …).
- - **One-Time Password** management (HOTP / TOTP) for two-factor authentication (2FA).
- - **Autofill** for easy form filling with passwords.
- - **Magikeyboard** to efficiently fill in any field.
- - Create **encrypted database files**.
- - Organisation of credentials by **entry** and in **group** trees.
- - Allows opening and **copying URI / URL fields quickly**.
- - Dynamic **templates**  for each type of entry.
- - **History** of each entry.
- - Precise management of **settings**.
- - Material design with **themes**.
- - Support for **.kdb** and **.kdbx** files (version 1 to 4) with AES - Twofish - ChaCha20 - Argon2 algorithm.
- - **Compatible** with the majority of alternative programs (KeePass, KeePassXC, KeeWeb, …).
- - Code written in **native languages** (Kotlin / Java / JNI / C).
+## 内置 WebDAV 特性
 
-KeePassDX is **open source** and **ad-free**.
+- **直连读写**：App 直接与 WebDAV 服务器通信，不经 DAVx5 / Android 文件选择器；凭据加密保存于本地，不写入 `webdav://` URI。
+- **应用内文件浏览器**：`PROPFIND Depth: 1` 列出目录与文件（含大小、修改时间、ETag），支持进入子目录、返回上级、刷新，点选 `.kdbx` 即解锁。
+- **数据安全**：ETag 条件写（`If-Match` / `If-None-Match: *`）防止无条件覆盖；冲突时解密远端密文做 KDBX 语义合并，失败则保留 `.conflict-时间戳.kdbx` 副本；拒绝 0 字节上传/下载；本地缓存与离线回退。
+- **兼容与提速**：OkHttp 强制 HTTP/1.1 原样发送 `PROPFIND`；兼容坚果云无引号 opaque ETag 与 Digest 认证；共享连接池、预认证 Basic、条件 GET `304`、点击文件时后台预热。
+- **开发模式**：可选开启本地 WebDAV 调试日志（`filesDir/webdav-debug.log`），记录方法、URL、状态码、耗时、ETag 等，密码与 `Authorization` 原文不落盘；设置页可查看/分享/清空。
+- **上游功能全部保留**：Passkeys、生物识别、TOTP、自动填充、Magikeyboard、KDBX 1–4（AES / Twofish / ChaCha20 / Argon2）、主题与多语言等。
 
-## What is KeePassDX?
+## 下载与安装
 
-An alternative to remembering an endless list of passwords manually. This is made more difficult by **using different passwords for each account**. If you use one password everywhere and security fails only one of those places, it grants access to your e-mail account, website, etc, and you may not know about it or notice, before bad things happen.
+- [GitHub Releases](https://github.com/liuxiao4538/KeePassWD/releases)：每个迭代版本均附带可直接安装的 APK（如 `KeePassWD-4.6.3-webdav-test7.apk`）。
+- 包名：`com.kunzisoft.keepass.libre`；当前版本 `4.6.3-webdav-test7`（`versionCode=46307`）。
+- 与原版 KeePassDX 使用不同应用名称，可同时安装；二者数据库格式完全一致，可互开同一 `.kdbx` 文件。
 
-KeePassDX is a **local password and passkey manager for Android**, which helps you **manage your passwords in a secure way**. You can put all your passwords in one database, locked with a **master key** and/or a **keyfile**. You **only have to remember one single master password and/or select the keyfile** to unlock the whole database. The databases are encrypted using the best and **most secure encryption algorithms** currently known.
+### 使用流程
 
-## Small print?
+1. 首页点击 WebDAV 按钮（或设置 → WebDAV 设置）填写服务器地址、账号、应用专用密码（坚果云需使用**应用密码**而非登录密码）。
+2. 点击「测试连接」验证连通性；「保存设置」仅保存并显示成功/失败，不跳转。
+3. 点击「保存并选择数据库」进入目录浏览器，选择 `.kdbx` 文件解锁。
+4. 遇到连接问题时勾选「开发模式」，复现后点「查看 / 分享调试日志」把日志发出来定位。
 
-KeePassDX is under **open source GPL3 license**, meaning you can use, study, change and share it at will. Copyleft ensures it stays that way.
-From the full source, anyone can build, fork, and check whether for example the encryption algorithms are implemented correctly.
-There is **no advertising**.
+## 每个迭代版本的增删改
 
-Do not worry, **the main features remain completely free**, no security features are reserved for a specific version; encryption and data protection are strictly the same for all users.
+以下按版本汇总**新增（Add）/ 修改（Change）/ 删除（Remove）/ 修复（Fix）**；逐文件明细、根因与实测数据见 [WEBDAV-ITERATIONS.md](WEBDAV-ITERATIONS.md)，版本日志见 [CHANGELOG](CHANGELOG)。
 
-KeePassDX is developed and maintained on a volunteer basis, so if you find the application useful and would like to support its development, there are several options available.
+| 版本 | 主题 | 新增 / 修改 / 删除 / 修复摘要 | 测试 |
+|---|---|---|---|
+| [`4.6.3-webdav-test1`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test1) | 首次内置 WebDAV 同步层 | **新增**：`INTERNET` 权限、设置页与首页入口、`database` 模块 5 个 WebDAV 类（`WebDavClient` / `WebDavConfig` / `WebDavUri` / `WebDavSyncManager` / `WebDavException`）、`webdav://` 流桥接、5 项协议单元测试。**修改**：`SaveDatabaseRunnable` 先内存加密再走条件写，接入 `database.mergeData()` 冲突合并。**删除**：无。**修复**：`If-Match` 加引号与连接复用导致的 `Unexpected end of file`。 | 117 |
+| [`4.6.3-webdav-test2`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test2) | 目录浏览器与文件选择 | **新增**：`WebDavFileBrowserActivity`、`PROPFIND Depth: 1` 与 RFC 4918 `multistatus` 解析、`ensureCached()`、`effectiveETag()`、3 项测试。**修改**：设置页与首页按钮改进入浏览器；`defaultPath` 语义由「固定数据库路径」改为「起始目录」；属性解析下探到 `d:propstat/d:prop`；目录段 URL 编码。**删除**：硬编码 `.kdbx` 直开逻辑、`defaultPath` 文件路径文案、无效系统图标引用、第一版单文件假设。**修复**：「配置完直接跳首页、无法选择文件」、首次打开误判只读、JVM 单测 `PROPFIND` 被拒、浅色主题图标不可见。 | 120 |
+| [`4.6.3-webdav-test3`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test3) | 设置页三按钮职责分离 | **新增**：保存失败/连接成功/连接失败文案；粘贴完整 `.kdbx` URL 时自动退到父目录列目录。**修改**：「测试连接」只验证连通性、「保存设置」只保存并内联提示、「保存并选择数据库」进入浏览器且不 `finish()`；`defaultPath` 默认改为根目录。**删除**：`saveConfig()` 向外抛异常、`saveAndBrowse()` 的 `finish()`。**修复**：AndroidKeyStore 不可用导致按钮崩溃回首页且配置丢失；版本号未随 Release 更新（`46303`）。 | 120 |
+| [`4.6.3-webdav-test4`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test4) | 开发模式与诊断日志 | **新增**：`WebDavLogger` 本地日志（512 KB 半量轮转）、查看/分享/清空 UI、请求/响应诊断字段（脱敏）、`PROPFIND` 最小 `allprop` 回退、回退测试。**修改**：移除写 body 前 `connect()`；`testConnection()` 目录层级与浏览器一致；版本号 `46304`。**删除**：`execute()` 中写 body 前的 `connection.connect()`。**修复**：无日志可诊断的盲区，成功定位到 `PROPFIND → HTTP 501`。 | 121 |
+| [`4.6.3-webdav-test5`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test5) | OkHttp 修复 501 与 412 | **新增**：OkHttp 3.14.9 依赖、`conditionalPutSupportsUnquotedOpaqueEtag` 测试、真实坚果云端到端验证。**修改**：传输层由 `HttpURLConnection` 改为 OkHttp（原样发送 `PROPFIND`、强制 HTTP/1.1）；按服务端 ETag 引号风格镜像发送 `If-Match`；版本号 `46305`。**删除**：`setRequestMethod()` 反射回退与 JVM `--add-opens` 参数。**修复**：`PROPFIND` 恒 501（请求行被改写为 POST）、坚果云无引号 ETag 导致条件更新恒 412。 | 122 |
+| [`4.6.3-webdav-test6`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test6) | 状态栏适配与 KeePassWD 改名 | **新增**：`applyWebDavSystemBarsInsets()` 为 `statusBars` + `navigationBars` + `displayCutout` 预留安全边距。**修改**：`app_name`、`app_name_part2`、`database_default_name` 与 56 个语言文件共 343 处可见文案改为 `KeePassWD`；版本号 `46306`。**删除**：无文件删除（仅消除标题与状态栏重叠）。**修复**：`targetSdk 36` edge-to-edge 下 WebDAV 页面标题撞状态栏；与原版 KeePassDX 名称冲突。**保留**：上游版权署名、wiki 链接、样式名与内部密钥别名。 | 122 |
+| [`4.6.3-webdav-test7`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test7) | WebDAV 直连读写提速 | **新增**：共享 `OkHttpClient` + `ConnectionPool(8, 5 min)`、预认证 Basic、`GET + If-None-Match → 304` 条件 GET、点击文件后台 `prefetch()`、3 秒缓存新鲜窗口、4 项单元测试。**修改**：`openInputStream()` 由 `HEAD + GET` 改为单次条件 GET；保存后标记缓存新鲜；版本号 `46307`。**删除**：无文件删除（移除每次 TLS 握手、401 往返与冗余 HEAD）。**修复**：304 被重定向分支误判为 `Redirect without Location`。 | 126 |
 
-## Contribution
+## 上游更新同步
 
-* Add features by making a **[pull request](https://help.github.com/articles/about-pull-requests/)**.
-* Help to **[translate](https://hosted.weblate.org/projects/keepass-dx/strings/)** KeePassDX to your language on [Weblate](https://hosted.weblate.org/projects/keepass-dx/).
-* **[Donate](https://www.keepassdx.com/#donation)** to encourage and finance design, deployment, ticket tracking, bug fixing, addition of new features, development and maintenance. You will then have access to a support version, KeePassDX Pro. (づ•ᴗ•)づ♡
+本 fork 跟踪 `Kunzisoft/KeePassDX`，上游的安全修复与新特性会合入 KeePassWD 并保留 WebDAV 层，具体 remote 配置、冲突热点文件、合并顺序与验证清单见 [UPSTREAM-SYNC.md](UPSTREAM-SYNC.md)。
 
-*Note : The support version provides access to optional visual styles that are accessible after a contribution (and a thank-you message ≽^•⩊•^≼) to encourage the work of this open source project!
-It does not improve safety and provides no functional advantage.
-If you contribute and do not have access to the styles, do not hesitate to contact the author at [contact@keepassdx.com](contact@keepassdx.com).*
+## 研究与设计资料
 
-## Download
-
-*[F-Droid](https://f-droid.org/packages/com.kunzisoft.keepass.libre/) is the recommended way of installing, a libre software project that verifies all the libraries and app code is libre software.*
-
-| Source | Status | [Version](https://github.com/Kunzisoft/KeePassDX/wiki/FAQ#why-a-libre-and-free-version) |
-|--------|--------|---------|
-| [Google Play](https://play.google.com/store/apps/details?id=com.kunzisoft.keepass.free) | ![Google Play Release](https://img.shields.io/endpoint?color=blue&logo=google-play&logoColor=green&url=https%3A%2F%2Fplay.cuzi.workers.dev%2Fplay%3Fi%3Dcom.kunzisoft.keepass.free%26gl%3DUS%26hl%3Den%26l%3DGoogle%2520Play%26m%3D%24version) | Free + [Pro](https://play.google.com/store/apps/details?id=com.kunzisoft.keepass.pro) |
-| [F-Droid](https://f-droid.org/en/packages/com.kunzisoft.keepass.libre/) | ![F-Droid Version](https://img.shields.io/f-droid/v/com.kunzisoft.keepass.libre?logo=F-Droid&label=F-Droid) | Libre |
-| [IzzyOnDroid](https://apt.izzysoft.de/fdroid/index/apk/com.kunzisoft.keepass.free) | ![IzzyOnDroid Version](https://img.shields.io/endpoint?&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAMAAABg3Am1AAADAFBMVEUA0////wAA0v8A0v8A0////wD//wAFz/QA0/8A0/8A0/8A0/8A0v///wAA0/8A0/8A0/8A0/8A0//8/gEA0/8A0/8B0/4A0/8A0/8A0/+j5QGAwwIA0//C9yEA0/8A0/8A0/8A0/8A0/8A0/+n4SAA0/8A0/8A0/+o6gCw3lKt7QCv5SC+422b3wC19AC36zAA0/+d1yMA0/8A0/+W2gEA0/+w8ACz8gCKzgG7+QC+9CFLfwkA0/8A0////wAA0/8A0/8A0/8A0/+f2xym3iuHxCGq5BoA1P+m2joI0vONyiCz3mLO7oYA0/8M1Piq3Ei78CbB8EPe8LLj9Ly751G77zWQ1AC96UYC0fi37CL//wAA0/8A0////wD//wCp3jcA0/+j3SGj2i/I72Sx4zHE8FLB8zak1kYeycDI6nRl3qEA0/7V7psA0v6WzTa95mGi2RvB5XkPy9zH5YJ3uwGV1yxVihRLiwdxtQ1ZkAf//wD//wD//wD//wD//wCn5gf//wD//wD//wD//wD//wAA0/+h4A3R6p8A0/+X1w565OD6/ARg237n9csz2vPz+gNt37V/vifO8HW68B/L6ZOCwxXY8KRQsWRzhExAtG/E612a1Rd/pTBpmR9qjysduKVhmxF9mTY51aUozK+CsDSA52T//wD//wAA0////wD//wBJ1JRRxFWjzlxDyXRc0pGT1wCG0CWB3VGUzSTh8h6c0TSr5CCJ5FFxvl6s4H3m8xML0/DA5CvK51EX1N+Y2gSt4Dag3ChE3fax2ki68yO57NF10FRZnUPl88eJxhuCxgCz5EOLwEGf1DFutmahzGW98x0W1PGk3R154MHE6bOn69qv3gy92oG90o+Hn07B7rhCmiyMwECv1nO+0pQfwrCo57xF2daXsVhKrEdenQAduaee1Bsjr42z5D9RoCXy+QNovXpy2Z5MtWDO/TiSukaF3UtE1K6j3B4YwLc5wXlzpyIK0u5zy3uJqg4pu5RTpkZmpVKyAP8A0wBHcExHcEyBUSeEAAABAHRSTlP///9F9wjAAxD7FCEGzBjd08QyEL39abMd6///8P/ZWAnipIv/cC6B//7////////L/1Dz/0D///////86/vYnquY3/v///5T//v///17///////////////84S3QNB/8L/////////////7r/////NP////9l/////wPD4yis/x7Ym2lWSP+em////0n////////v///////////////////7//7pdGN3Urr6/+v/6aT////+//H/o2P/1v+7r7jp4PM/3p4g////g///K///481LxO///v////9w////8v/////9/p3J///a+P9v/5KR/+n///+p/xf//8P//wAAe7FyaAAABCZJREFUSMdj+E8iYKBUgwIHnwQ3N7cEHxcH+///VayoAE0Dh41qR7aBnCIQ8MsJKHH9/99czYYMWlA0cIkJGjMgAKfq//9RNYzIgLcBWYOTiCgDMhDn+B9bh6LebiWyH6L5UZQzONoAHWSHoqEpDkkDsyKqelv1//9rG1HUN9YihZK9AKp6BkG+/6xNqA5ajhSsCkrIipmYGGRa//9vQXVQXSySBnkWJOUMfn5Myuz/G3hR1NdEIUUchwiy+bkTsg4dbW/fu6W/e1c3XMMy5JiOZkFxUFZo74mgKTqaKXu0+2HqVwkja3BH9kFu361JwcHTfPJD4mdfe8ULAdVRyGlJAcVFfg+CQOozZ4XrJ85+JgwBsVXIGriQw5Tp4ZScezd8JiWnBupru30qwJZa+ZAjmWlC8fUZM4qB6kPnLNSPLMWqQQ5ZQ5aOzs1HmamBaQHzFs6y+qAmJCTE8f9/QgKSBg4DJPWc6zVDQkIC09JkZSPD38kukpExFpT4z67uYI/QwCOOCCK/izvu5CWl6AcEWMnKWml7LWbKZfH9/99UkknQHhGsynDz+65eWXv3/JmJrq5eXienVlRUfH/z8VvCf45soKQIH1yDEQsszrp6gwq9C73T87xcXadKl5TkFev4A/2tygmSBqYXqAYJmK+ZuoJydDR1vP09DA0NOy2kpdML81+U/heCpH1JU3jig7lJ5nKOT4i/t6ZHkqGzs4lJmIVHfrj+JR4HqLQSD0yDkCNEpGNn5ix9D03/eJdElTZdKV2TpNOhkwt8YUlNUgimgV0dLMBvf1gz1MolPd5FRcVNSkpDQ8owJeBCDyIhrIDnOD5QcuIU+3/2QKSs9laQ+noNLS0zLWdtqyP7mBAFAw88TwsJgMuJYweBGjYngtWbmeuZOW+bvNQToUFOAlFqOBk4Ov3/L7Z60/aN0p1tUhpa5nqWlub7C3p2I9QzyAghlUvczOz/1fhzPT3XSIfpSmmYAdVbmm1gV0dSz8DSilpUQsqCddIWIA3meuZaJqdMJZEzl6gRqgZIWZAxUdoizERXN8yi5MltcZTChzMaRQM3JNUWHS8rL/+yaPGvMmvr5ywoGoxtkDWwQ+Pb89ycBeWfGSJeL/la+RS1eOPnRtbQKgMRjZg+t8x6PkP273nWQAoFOPAgaeAThKXAmXMrK39Kmr5fsuBlBqoXfJGLe3VbmHjG9Mczi9T//3h7vygXtcDlQtJg44iQiIjIBRbGPO7gghPJy0ZIxT2HOLIUgwxQzsgYrUR350HSIMaJLidhgKY+mw+pflBDrX8E7OGBjPCAPc76gQFSTqAIiYrb/8dRP4CyosJ/rmwU5XIxHMilt4QBJwsSkBMClxOQULBlkRRwEONmR2kJcDGjADX2/+xO8r5iqjExqmLyrWpcPFRta1BfAwCtyN3XpuJ4RgAAAABJRU5ErkJggg==&url=https://apt.izzysoft.de/fdroid/api/v1/shield/com.kunzisoft.keepass.free&label=IzzyOnDroid) | Free & [Libre](https://apt.izzysoft.de/fdroid/index/apk/com.kunzisoft.keepass.libre) |
-| [GitHub](https://github.com/Kunzisoft/KeePassDX/releases) / [Obtainium](https://github.com/ImranR98/Obtainium) | ![GitHub Release](https://img.shields.io/github/v/release/Kunzisoft/KeePassDX?include_prereleases&logo=GitHub&label=GitHub) | Free & Libre |
-
-## Package authenticity from GitHub
-- Download the app from [GitHub releases](https://github.com/Kunzisoft/KeePassDX/releases/latest)
-- Install [`apksigner`](https://developer.android.com/tools/apksigner) from [Android Studio](https://developer.android.com/studio)
-- Open the directory where you saved the downloaded file in the Terminal
-- Make sure that you have `apksigner` installed by running:
-```shell
-apksigner --version
-```
-- Depending on the APK file you downloaded, run:
-
-```shell
-apksigner verify --verbose --print-certs -min-sdk-version 24 KeePassDX-*.apk
-```
-
-You should get this output :
-```shell
-Verified using v2 scheme (APK Signature Scheme v2): true
-...
-Number of signers: 1
-Signer #1 certificate SHA-256 digest: 7d55b8af210381aabf960f07e17cf7857b6d2a642ca2da6bf0bdf1b200362f04
-...
-Signer #1 public key SHA-256 digest: 5d261d3176db1e077b80112824d9390167f3be0561827e42112ed6b71192db81
-```
-If it's the case, this means that the APK was well built by the author of KeePassDX.
-
-## Frequently Asked Questions
-
-Other questions? You can read the [FAQ](https://github.com/Kunzisoft/KeePassDX/wiki/FAQ) 
-	
-## Other devices
-
-- [KeePass](https://keepass.info/) (https://keepass.info/) is the original and official project for the desktop, with technical documentation for standardized database files. It is updated regularly with active maintenance (written in C#).
-
-- [KeePassXC](https://keepassxc.org/) (https://keepassxc.org/) is an alternative integration of KeePass written in C++.
-
-- [KeeWeb](https://keeweb.info/) (https://keeweb.info/) is a web version that is also compatible with KeePass files.
+- `WEBDAV-ITERATIONS.md`：每版完整增删修改与根因记录。
+- Obsidian 资料库 `KeePassDX-WebDAV-研究.obsidian`：项目对比、真实用户故障汇编、架构原则、验收清单、来源索引与图标/UI 重设计方案（以 Obsidian zip 形式提供）。
 
 ## License
 
@@ -116,5 +69,5 @@ Other questions? You can read the [FAQ](https://github.com/Kunzisoft/KeePassDX/w
 
   You should have received a copy of the GNU General Public License
   along with KeePassDX.  If not, see <http://www.gnu.org/licenses/>.
-  
+
   *This project is a fork of [KeePassDroid](https://github.com/bpellin/keepassdroid) by bpellin.*

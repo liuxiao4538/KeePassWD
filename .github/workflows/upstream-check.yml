@@ -1,0 +1,58 @@
+name: Check upstream KeePassDX release
+
+on:
+  schedule:
+    # 北京时间每周一 09:00 (UTC 01:00)
+    - cron: "0 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compare upstream release with baseline
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create upstream-sync --color 0E8A16 \
+            --description "Upstream KeePassDX release available to sync" --force >/dev/null 2>&1 || true
+          BASELINE="$(tr -d '[:space:]' < UPSTREAM-BASELINE)"
+          LATEST="$(gh api repos/Kunzisoft/KeePassDX/releases/latest --jq '.tag_name')"
+          echo "baseline=$BASELINE upstream_latest=$LATEST"
+          if [ -z "$LATEST" ]; then
+            echo "无法获取上游 Release，跳过。"
+            exit 0
+          fi
+          if [ "$LATEST" = "$BASELINE" ]; then
+            echo "已与上游基线一致，无需同步。"
+            exit 0
+          fi
+
+          EXISTING="$(gh issue list --state open --label upstream-sync --json number,title --jq '.[0].number')"
+          if [ -n "$EXISTING" ]; then
+            echo "已存在打开的同步提醒 Issue #$EXISTING，不重复创建。"
+            exit 0
+          fi
+
+          gh issue create \
+            --title "上游 KeePassDX $LATEST 发布，可同步到 KeePassWD" \
+            --label upstream-sync \
+            --body "$(printf '%s\n' \
+              "上游最新正式 Release 为 \`$LATEST\`，本仓库已同步基线为 \`$BASELINE\`。" \
+              "" \
+              "请按 [UPSTREAM-SYNC.md](UPSTREAM-SYNC.md) 执行：" \
+              '```bash' \
+              "bash scripts/sync-upstream.sh $LATEST" \
+              "ANDROID_HOME=/opt/android-sdk ./gradlew :database:testDebugUnitTest :app:assembleLibreDebug" \
+              '```' \
+              "" \
+              "合并时保留 \`database/.../webdav/*\`、\`WebDav*Activity\`、\`app_name=KeePassWD\` 等本 fork 改动；验证通过后更新 \`UPSTREAM-BASELINE\` 与版本号并发布 Release。")"
+
+          echo "已创建上游同步提醒 Issue。"
