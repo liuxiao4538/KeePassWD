@@ -1,3 +1,12 @@
+KeePassDX-WebDAV(4.6.3-webdav-test4)
+ * Add opt-in Dev mode with local WebDAV debug log (view / share / clear), credentials never logged
+ * Add PROPFIND fallback to minimal allprop on HTTP 501/400/405 for strict nginx / 坚果云 WebDAV
+ * Add HTTP request/response/error diagnostics (method, URL, Depth, status, latency, ETag, WWW-Authenticate)
+ * Add propfindFallsBackToAllpropOn501 unit test (121 tests pass)
+ * Fix premature connect() before request body which caused HTTP 501 on some WebDAV servers
+ * Fix testConnection inspecting one folder level too high when a starting folder is configured
+ * Change versionCode (46304) and versionName (4.6.3-webdav-test4)
+
 KeePassDX-WebDAV(4.6.3-webdav-test3)
  * Fix crash-to-home and lost settings on all three buttons: AndroidKeyStore failure during save is now caught with Base64 fallback
  * Fix versionName (4.6.3-webdav-test3) and versionCode (46303) so the installed APK is distinguishable

@@ -49,15 +49,33 @@ class WebDavClient(private val config: WebDavConfig) {
     /** Lists immediate children of a WebDAV collection using PROPFIND Depth: 1. */
     fun propfind(url: String): List<Entry> {
         require(url.endsWith("/")) { "PROPFIND URL must end with '/': $url" }
-        val response = execute(
-            method = "PROPFIND",
-            initialUrl = url,
-            body = PROPFIND_BODY.toByteArray(Charsets.UTF_8),
-            expectedETag = null,
-            allowNotFound = false,
-            depth = 1,
-            contentType = "application/xml; charset=utf-8"
-        )!!
+        log("PROPFIND $url (Depth: 1)")
+        val response = try {
+            execute(
+                method = "PROPFIND",
+                initialUrl = url,
+                body = PROPFIND_BODY.toByteArray(Charsets.UTF_8),
+                expectedETag = null,
+                allowNotFound = false,
+                depth = 1,
+                contentType = "application/xml; charset=utf-8"
+            )!!
+        } catch (e: WebDavHttpException) {
+            // Some servers (e.g. strict nginx WebDAV configs) reject an explicit
+            // <d:prop> list or the XML media type with 501/400/405. Retry once
+            // with the minimal RFC 4918 allprop request and text/xml.
+            if (e.status != 501 && e.status != 400 && e.status != 405) throw e
+            log("PROPFIND explicit properties failed (HTTP ${e.status}), retrying minimal allprop")
+            execute(
+                method = "PROPFIND",
+                initialUrl = url,
+                body = PROPFIND_ALLPROP_BODY.toByteArray(Charsets.UTF_8),
+                expectedETag = null,
+                allowNotFound = false,
+                depth = 1,
+                contentType = "text/xml; charset=utf-8"
+            )!!
+        }
         return parsePropfind(response.bytes, url)
     }
 
@@ -125,12 +143,17 @@ class WebDavClient(private val config: WebDavConfig) {
                 }
             }
 
+            val started = System.currentTimeMillis()
+            log("$method $url depth=$depth body=${body?.size ?: 0} auth=${WebDavLogger.maskAuth(connection.getRequestProperty("Authorization"))}")
             try {
-                connection.connect()
+                // Do NOT call connect() before writing a body: OkHttp's HttpURLConnection
+                // may dispatch headers before the body is attached, which some WebDAV
+                // servers (e.g.坚果云 nginx) answer with HTTP 501.
                 if (body != null) {
                     connection.outputStream.use { out: OutputStream -> out.write(body) }
                 }
                 val status = connection.responseCode
+                log("$method $url -> HTTP $status in ${System.currentTimeMillis() - started}ms etag=${connection.getHeaderField("ETag")} lastModified=${connection.getHeaderField("Last-Modified")} wwwAuth=${connection.getHeaderField("WWW-Authenticate")}")
                 if (status in 300..399) {
                     val location = connection.getHeaderField("Location")
                         ?: throw WebDavException("Redirect without Location")
@@ -188,6 +211,7 @@ class WebDavClient(private val config: WebDavConfig) {
                     } catch (_: Exception) {
                         ""
                     }
+                    log("$method $url error body: ${message.take(300)}")
                     connection.disconnect()
                     throw WebDavHttpException(status, message)
                 }
@@ -204,6 +228,7 @@ class WebDavClient(private val config: WebDavConfig) {
                 }
                 return Response(bytes, etag, lastModified)
             } catch (e: IOException) {
+                log("$method $url EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
                 connection.disconnect()
                 if (e is WebDavException) throw e
                 throw WebDavException("WebDAV $method failed for $url: ${e.message}", e)
@@ -479,6 +504,10 @@ class WebDavClient(private val config: WebDavConfig) {
         return out.toByteArray()
     }
 
+    private fun log(message: String) {
+        WebDavSyncManager.appContextOrNull()?.let { WebDavLogger.log(it, message) }
+    }
+
     companion object {
         const val LASTMOD_PREFIX = "lastmod:"
         private const val MAX_REDIRECTS = 5
@@ -489,5 +518,7 @@ class WebDavClient(private val config: WebDavConfig) {
                 "<d:propfind xmlns:d=\"DAV:\"><d:prop>" +
                 "<d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/>" +
                 "</d:prop></d:propfind>"
+        private const val PROPFIND_ALLPROP_BODY =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><d:propfind xmlns:d=\"DAV:\"/>"
     }
 }

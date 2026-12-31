@@ -348,6 +348,43 @@ class WebDavClientTest {
         )
     }
 
+    @Test
+    fun propfindFallsBackToAllpropOn501() {
+        val calls = java.util.concurrent.atomic.AtomicInteger(0)
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <d:multistatus xmlns:d="DAV:">
+              <d:response><d:href>/dav/</d:href>
+                <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+              </d:response>
+              <d:response><d:href>/dav/Vault.kdbx</d:href>
+                <d:propstat><d:prop><d:resourcetype/><d:getcontentlength>2048</d:getcontentlength></d:prop></d:propstat>
+              </d:response>
+            </d:multistatus>
+        """.trimIndent()
+        val http = MiniHttpServer { method, path, _, _ ->
+            if (method == "PROPFIND" && path == "/dav/") {
+                if (calls.incrementAndGet() == 1) {
+                    Triple(501, emptyMap(), "Not Implemented".toByteArray(Charsets.UTF_8))
+                } else {
+                    Triple(207, emptyMap(), xml.toByteArray(Charsets.UTF_8))
+                }
+            } else {
+                Triple(404, emptyMap(), ByteArray(0))
+            }
+        }
+        try {
+            val client = WebDavClient(config("http://127.0.0.1:${http.port}/dav/"))
+            val entries = client.propfind("http://127.0.0.1:${http.port}/dav/")
+            assertEquals(2, calls.get())
+            assertEquals(1, entries.size)
+            assertEquals("Vault.kdbx", entries[0].name)
+            assertEquals(2048L, entries[0].size)
+        } finally {
+            http.close()
+        }
+    }
+
     private fun md5(value: String): String {
         val bytes = MessageDigest.getInstance("MD5").digest(value.toByteArray())
         return bytes.joinToString("") { "%02x".format(it) }

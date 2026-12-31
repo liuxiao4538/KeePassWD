@@ -30,7 +30,10 @@ object WebDavSyncManager {
     @JvmStatic
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        WebDavLogger.setEnabled(appContext!!, WebDavConfigStore.loadDevMode(appContext!!))
     }
+
+    fun appContextOrNull(): Context? = appContext
 
     private fun context(): Context =
         appContext ?: throw IllegalStateException("WebDavSyncManager.initialize() was not called")
@@ -208,7 +211,7 @@ object WebDavSyncManager {
     }
 
     fun testConnection(config: WebDavConfig, remotePath: String): String {
-        val entries = listDirectory(config, remotePath.substringBeforeLast('/'))
+        val entries = listDirectory(config, remotePath)
         val kdbxCount = entries.count { !it.isDirectory && it.name.endsWith(".kdbx", ignoreCase = true) }
         return "OK (${entries.size} items, $kdbxCount .kdbx)"
     }

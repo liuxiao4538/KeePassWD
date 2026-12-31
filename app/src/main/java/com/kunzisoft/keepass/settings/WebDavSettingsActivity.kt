@@ -1,15 +1,19 @@
 package com.kunzisoft.keepass.settings
 
+import android.app.AlertDialog
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.kunzisoft.keepass.R
 import com.kunzisoft.keepass.webdav.WebDavConfig
 import com.kunzisoft.keepass.webdav.WebDavConfigStore
+import com.kunzisoft.keepass.webdav.WebDavLogger
 import com.kunzisoft.keepass.webdav.WebDavSyncManager
 import java.util.concurrent.Executors
 
@@ -56,6 +60,41 @@ class WebDavSettingsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.webdav_test_button).setOnClickListener { testConnection() }
         findViewById<Button>(R.id.webdav_save_button).setOnClickListener { saveSettings() }
         findViewById<Button>(R.id.webdav_open_button).setOnClickListener { saveAndBrowse() }
+
+        val devCheck = findViewById<CheckBox>(R.id.webdav_dev_mode)
+        devCheck.isChecked = WebDavConfigStore.loadDevMode(this)
+        WebDavLogger.setEnabled(this, devCheck.isChecked)
+        devCheck.setOnCheckedChangeListener { _, on ->
+            WebDavConfigStore.saveDevMode(this, on)
+            WebDavLogger.setEnabled(this, on)
+        }
+        findViewById<Button>(R.id.webdav_view_log).setOnClickListener { showLog() }
+    }
+
+    private fun showLog() {
+        val text = WebDavLogger.read(this).ifEmpty { getString(R.string.webdav_log_empty) }
+        val logView = TextView(this).apply {
+            setText(text)
+            setTextIsSelectable(true)
+            textSize = 12f
+            setPadding(24, 16, 24, 16)
+        }
+        val scroll = ScrollView(this).apply { addView(logView) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.webdav_view_log)
+            .setView(scroll)
+            .setPositiveButton(R.string.webdav_log_share) { _, _ ->
+                startActivity(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                })
+            }
+            .setNeutralButton(R.string.webdav_log_clear) { _, _ ->
+                WebDavLogger.clear(this)
+                Toast.makeText(this, R.string.webdav_log_clear, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
     }
 
     override fun onDestroy() {

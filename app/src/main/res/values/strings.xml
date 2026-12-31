@@ -849,4 +849,9 @@
     <string name="webdav_save_failed">Failed to save WebDAV settings</string>
     <string name="webdav_test_success">Connection succeeded</string>
     <string name="webdav_test_failed">Connection failed</string>
+    <string name="webdav_dev_mode">Developer mode (local WebDAV log)</string>
+    <string name="webdav_view_log">View / share debug log</string>
+    <string name="webdav_log_empty">No debug log yet. Enable developer mode and retry.</string>
+    <string name="webdav_log_share">Share log</string>
+    <string name="webdav_log_clear">Clear log</string>
 </resources>

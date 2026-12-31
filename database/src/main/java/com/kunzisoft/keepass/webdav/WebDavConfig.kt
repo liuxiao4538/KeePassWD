@@ -41,6 +41,13 @@ object WebDavConfigStore {
     private const val KEYSTORE_TYPE = "AndroidKeyStore"
     private const val KEY_ALIAS = "keepassdx_webdav_password"
     private const val GCM_TAG_BITS = 128
+    private const val KEY_DEV_MODE = "devMode"
+
+    fun loadDevMode(context: Context): Boolean = prefs(context).getBoolean(KEY_DEV_MODE, false)
+
+    fun saveDevMode(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DEV_MODE, enabled).apply()
+    }
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

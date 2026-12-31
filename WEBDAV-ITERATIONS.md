@@ -9,11 +9,49 @@
 | `4.6.3-webdav-test1` | `72bc8d7` | 首次内置 WebDAV 同步层（ETag 条件写、冲突合并） | 117 项单元测试通过 | [Release test1](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test1) |
 | `4.6.3-webdav-test2` | `e91eb02` | PROPFIND 目录浏览器与文件选择，修复严重交互缺陷 | 120 项单元测试通过 | [Release test2](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test2) |
 | `4.6.3-webdav-test2` (docs) | `727138b` | 补齐仓库迭代与增删修改说明 | — | `WEBDAV-ITERATIONS.md`、`CHANGELOG` |
-| `4.6.3-webdav-test3` | 本提交 | 修复按钮崩溃回首页与配置丢失、三按钮职责分离、真正更新版本号 | 120 项单元测试通过 | [Release test3](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test3) |
+| `4.6.3-webdav-test3` | — | 修复按钮崩溃回首页与配置丢失、三按钮职责分离、真正更新版本号 | 120 项单元测试通过 | [Release test3](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test3) |
+| `4.6.3-webdav-test4` | 本提交 | 开发模式与本地诊断日志、WebDAV PROPFIND 兼容加固 | 121 项单元测试通过 | [Release test4](https://github.com/liuxiao4538/KeePassDX/releases/tag/4.6.3-webdav-test4) |
 
 ---
 
-## 二、`4.6.3-webdav-test3`（当前版本）
+## 二、`4.6.3-webdav-test4`（当前版本）
+
+### 背景：用户实测「无法连接服务器」与开发模式诉求
+
+> 「如果你想要更直观的体验，而不是我每次给你图片，你最好还是给我软件添加一个开发模式，至少有本地日志可以供你参考，为什么哪里不行？」
+
+由于无法读取用户设备上的系统日志，本版按 **可观测性优先** 原则加入 opt-in 开发模式，把每一次 WebDAV 请求的关键事实落盘到应用私有目录，用户可在设置页一键查看/分享/清空；同时按坚果云、nginx WebDAV、remotely-save 的兼容经验加固 `PROPFIND`。
+
+### 新增（Add）
+
+| 内容 | 文件 | 说明 |
+|---|---|---|
+| 开发模式开关与本地日志 | `WebDavLogger.kt`（新增）、`WebDavConfig.kt`、`WebDavSyncManager.kt` | 日志写入 `filesDir/webdav-debug.log`，上限 512 KB 自动半量轮转；开机由 `App.kt` → `WebDavSyncManager.initialize()` 恢复开关；`@Synchronized` 保证时间戳格式化线程安全 |
+| 日志查看 / 分享 / 清空 UI | `WebDavSettingsActivity.kt`、`activity_webdav_settings.xml`、`strings.xml`、`values-zh-rCN/strings.xml` | 设置页勾选「开发模式」后即可查看可滚动、可选择的日志文本，支持系统分享与清空 |
+| 请求/响应诊断字段 | `WebDavClient.kt` | 记录方法、URL、Depth、请求体长度、认证方案（脱敏）、HTTP 状态、耗时、ETag、Last-Modified、WWW-Authenticate、错误摘要与异常类型。密码与 `Authorization` 原文**绝不写入** |
+| `PROPFIND` 最小 `allprop` 回退 | `WebDavClient.kt` | 显式属性请求遇 501/400/405 时，自动以 `text/xml` + `<d:propfind xmlns:d="DAV:"/>` 重试一次，兼容严格 nginx 与坚果云网关 |
+| 单元测试 | `WebDavClientTest.kt` | `propfindFallsBackToAllpropOn501`，全库 121 项通过 |
+
+### 修改（Change）
+
+| 问题 | 修改前 | 修改后 |
+|---|---|---|
+| 请求体发送时机 | 写 body 前先 `connection.connect()` | 移除：OkHttp `HttpURLConnection` 可能先发 headers 再挂 body，部分 WebDAV 服务器（坚果云 nginx）返回 501 |
+| 测试连接目录层级 | `testConnection()` 对 `startingFolder()` 结果再 `substringBeforeLast('/')`，多剥一层 | 直接使用 `listDirectory(config, remotePath)`，与浏览器起始目录一致 |
+| 版本号 | `46303` / `4.6.3-webdav-test3` | `46304` / `4.6.3-webdav-test4` |
+
+### 删除（Remove）
+
+- 移除 `WebDavClient.execute()` 中写 body 前的 `connection.connect()` 调用；保留 `validateWebDavUrl()` 与所有认证/条件写防护。
+
+### 已知限制与后续验证
+
+- 日志中的 URL 若包含邮箱用户名（例如坚果云路径），邮箱会明文出现在**应用私有**日志中；分享前请自行检查。
+- 本版仍需用户开启开发模式复现「无法连接服务器」并导出日志，才能进一步区分是认证（401 / 应用专用密码）、权限（403 / 二次验证）、频率限制（503）、TLS 还是 `PROPFIND` 兼容问题。
+
+---
+
+## 三、`4.6.3-webdav-test3`（已归档）
 
 ### 修复（Fix）—— 用户实测「三个按钮都回首页且配置未保存」
 
@@ -45,7 +83,7 @@
 
 ---
 
-## 三、`4.6.3-webdav-test2`
+## 四、`4.6.3-webdav-test2`
 
 ### 新增（Add）
 
@@ -91,7 +129,7 @@
 
 ---
 
-## 四、`4.6.3-webdav-test1`（初版）
+## 五、`4.6.3-webdav-test1`（初版）
 
 ### 新增（Add）
 - `INTERNET` 权限与 WebDAV 设置页、首页入口、偏好设置入口（`AndroidManifest.xml`、`WebDavSettingsActivity.kt`、`MainPreferenceFragment.kt`、`preferences.xml`、`activity_file_selection.xml`）。
@@ -112,15 +150,16 @@
 
 ---
 
-## 五、文件级统计
+## 六、文件级统计
 
 | 版本 | 文件数 | 新增行 | 删除行 |
 |---|---|---|---|
 | `4.6.3-webdav-test1` | 20 | +1349 | -11 |
 | `4.6.3-webdav-test2` | 15 | +708 | -40 |
 | `4.6.3-webdav-test3` | 8 | +约130 | -约40 |
+| `4.6.3-webdav-test4` | 12 | +266 | -19 |
 
-## 六、迭代约定
+## 七、迭代约定
 
 后续每次改动遵循同一流程：
 1. 代码改动 + 单元测试：`:database:testDebugUnitTest :app:assembleLibreDebug` 全绿。
