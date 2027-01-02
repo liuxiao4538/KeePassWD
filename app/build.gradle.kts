@@ -20,8 +20,8 @@ android {
         applicationId = "com.kunzisoft.keepass"
         minSdk = 19
         targetSdk = 36
-        versionCode = 46308
-        versionName = "4.6.3-webdav-test8"
+        versionCode = 46309
+        versionName = "4.6.3-webdav-test9"
         multiDexEnabled = true
 
         testApplicationId = "com.kunzisoft.keepass.tests"

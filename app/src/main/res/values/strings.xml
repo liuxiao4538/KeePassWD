@@ -854,4 +854,15 @@
     <string name="webdav_log_empty">No debug log yet. Enable developer mode and retry.</string>
     <string name="webdav_log_share">Share log</string>
     <string name="webdav_log_clear">Clear log</string>
+    <string name="webdav_sync_section_title">Local mirror sync</string>
+    <string name="webdav_sync_now">Sync now</string>
+    <string name="webdav_syncing">Syncing…</string>
+    <string name="webdav_sync_done">WebDAV sync finished</string>
+    <string name="webdav_sync_status_synced">Synced</string>
+    <string name="webdav_sync_status_pending">Pending upload</string>
+    <string name="webdav_sync_status_remote_update">Remote update</string>
+    <string name="webdav_sync_status_conflict">Conflict</string>
+    <string name="webdav_sync_status_error">Sync failed</string>
+    <string name="webdav_sync_never">Never</string>
+    <string name="webdav_sync_no_databases">Open a WebDAV database once to track its sync status</string>
 </resources>

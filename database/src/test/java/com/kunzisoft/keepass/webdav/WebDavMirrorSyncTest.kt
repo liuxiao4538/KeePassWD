@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import java.io.BufferedInputStream
+import java.io.File
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -19,6 +20,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(RobolectricTestRunner::class)
@@ -30,6 +32,7 @@ class WebDavMirrorSyncTest {
         val store = AtomicReference("vault-v1".toByteArray())
         val etag = AtomicReference("etag-1")
         val requestCount = AtomicInteger(0)
+        val putDelayMs = AtomicLong(0L)
         private val executor = Executors.newCachedThreadPool()
         private var running = true
 
@@ -85,6 +88,8 @@ class WebDavMirrorSyncTest {
                             }
                         }
                         "PUT" -> {
+                            val delay = putDelayMs.get()
+                            if (delay > 0) Thread.sleep(delay)
                             val ifMatch = headers["if-match"]
                             val ifNoneMatch = headers["if-none-match"]
                             val conflict = (ifMatch != null && ifMatch.trim() != etag.get().trim()) ||
@@ -149,6 +154,9 @@ class WebDavMirrorSyncTest {
     @Before
     fun setUp() {
         val context = RuntimeEnvironment.getApplication()
+        WebDavSyncManager.initialize(context)
+        File(context.filesDir, "webdav-known-uris.txt").delete()
+        WebDavSyncManager.clearCache(WebDavConfig.DEFAULT_ID)
         WebDavSyncManager.initialize(context)
         WebDavConfigStore.clear(context)
         server = TestServer()
@@ -258,5 +266,58 @@ class WebDavMirrorSyncTest {
         val local = WebDavSyncManager.openInputStream(uri).use { it.readBytes() }
         assertArrayEquals("vault-local".toByteArray(), local)
         assertFalse(server.store.get().contentEquals("vault-local".toByteArray()))
+    }
+
+    @Test
+    fun commitReturnsImmediatelyWhileUploadHappensInBackground() {
+        WebDavSyncManager.openInputStream(uri).use { it.readBytes() }
+        WebDavSyncManager.awaitPendingSync()
+        server.putDelayMs.set(1200L)
+
+        val start = System.currentTimeMillis()
+        val future = WebDavSyncManager.commitLocalThenSync(uri, "vault-quick-save".toByteArray())
+        val elapsed = System.currentTimeMillis() - start
+        assertTrue("Save must not wait on network PUT (took $elapsed ms)", elapsed < 400L)
+        assertArrayEquals(
+            "vault-quick-save".toByteArray(),
+            WebDavSyncManager.cachedFile(uri).readBytes()
+        )
+        assertEquals(
+            WebDavSyncManager.SyncStatus.PENDING_UPLOAD,
+            WebDavSyncManager.getSyncState(uri).status
+        )
+
+        future.get()
+        assertArrayEquals("vault-quick-save".toByteArray(), server.store.get())
+        val state = WebDavSyncManager.getSyncState(uri)
+        assertEquals(WebDavSyncManager.SyncStatus.SYNCED, state.status)
+        assertTrue(state.lastSyncAt > 0L)
+    }
+
+    @Test
+    fun foregroundSyncPullsRemoteChangesIntoLocalMirror() {
+        WebDavSyncManager.openInputStream(uri).use { it.readBytes() }
+        WebDavSyncManager.awaitPendingSync()
+
+        server.store.set("vault-other-device".toByteArray())
+        server.etag.set("etag-other-device")
+
+        WebDavSyncManager.requestForegroundSync()
+        WebDavSyncManager.awaitPendingSync()
+        assertArrayEquals(
+            "vault-other-device".toByteArray(),
+            WebDavSyncManager.cachedFile(uri).readBytes()
+        )
+        assertEquals(WebDavSyncManager.SyncStatus.SYNCED, WebDavSyncManager.getSyncState(uri).status)
+    }
+
+    @Test
+    fun knownUrisPersistAcrossInitialization() {
+        WebDavSyncManager.openInputStream(uri).use { it.readBytes() }
+        WebDavSyncManager.awaitPendingSync()
+        assertTrue(WebDavSyncManager.getKnownUris().contains(uri))
+
+        WebDavSyncManager.initialize(RuntimeEnvironment.getApplication())
+        assertTrue(WebDavSyncManager.getKnownUris().contains(uri))
     }
 }

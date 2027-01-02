@@ -820,4 +820,15 @@
     <string name="webdav_log_empty">暂无日志，请先开启开发模式再重试</string>
     <string name="webdav_log_share">分享日志</string>
     <string name="webdav_log_clear">清空日志</string>
+    <string name="webdav_sync_section_title">本地镜像同步</string>
+    <string name="webdav_sync_now">立即同步</string>
+    <string name="webdav_syncing">正在同步…</string>
+    <string name="webdav_sync_done">WebDAV 同步完成</string>
+    <string name="webdav_sync_status_synced">已同步</string>
+    <string name="webdav_sync_status_pending">待上传</string>
+    <string name="webdav_sync_status_remote_update">远端有更新</string>
+    <string name="webdav_sync_status_conflict">冲突</string>
+    <string name="webdav_sync_status_error">同步失败</string>
+    <string name="webdav_sync_never">尚未同步</string>
+    <string name="webdav_sync_no_databases">先打开一次 WebDAV 密码库，即可在此查看同步状态</string>
 </resources>

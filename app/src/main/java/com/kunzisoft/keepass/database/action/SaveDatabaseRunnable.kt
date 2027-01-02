@@ -48,7 +48,6 @@ open class SaveDatabaseRunnable(
 ) : ActionRunnable() {
 
     private var mMasterCredential: MasterCredential? = null
-    private var webDavTargetUri: Uri? = null
     var afterSaveDatabase: ((Result) -> Unit)? = null
 
     private var cachedHardwareResponse: ByteArray? = null
@@ -80,31 +79,52 @@ open class SaveDatabaseRunnable(
                         limits = context.getLimits()
                     )
                     // Floccus-style local mirror: commit the encrypted database locally
-                    // immediately, then let the serial sync loop converge with WebDAV
-                    // (If-Match CAS + KDBX semantic merge on conflict).
-                    webDavTargetUri = targetUri
-                    WebDavSyncManager.commitLocalThenSync(
-                        uri = targetUri,
-                        bytes = localOutput.toByteArray(),
-                        mergeRemote = { remoteBytes ->
-                            database.mergeData(
-                                databaseToMergeStream = ByteArrayInputStream(remoteBytes),
-                                databaseToMergeMasterCredential = mMasterCredential,
-                                databaseToMergeChallengeResponseRetriever = cachingRetriever,
-                                limits = context.getLimits(),
-                                progressTaskUpdater = progressTaskUpdater
-                            )
-                            val mergedOutput = ByteArrayOutputStream()
-                            database.saveData(
-                                cacheFile = File.createTempFile("db_merge_", ".tmp", context.cacheDir),
-                                databaseOutputStream = { mergedOutput },
-                                masterCredential = null,
-                                challengeResponseRetriever = cachingRetriever,
-                                limits = context.getLimits()
-                            )
-                            mergedOutput.toByteArray()
+                    // immediately and return without waiting on the network. The serial
+                    // sync loop converges with WebDAV (If-Match CAS + KDBX semantic
+                    // merge on conflict) using an independent copy of the master
+                    // credential that is wiped once the background task finishes.
+                    val syncCredential = mMasterCredential?.let {
+                        MasterCredential(it.password, it.keyFileData, it.hardwareKey)
+                    }
+                    var syncHardwareResponse = cachedHardwareResponse?.copyOf()
+                    val syncRetriever: (HardwareKey, ByteArray?) -> ByteArray = { key, seed ->
+                        syncHardwareResponse ?: challengeResponseRetriever(key, seed).also {
+                            syncHardwareResponse = it
                         }
-                    )
+                    }
+                    fun releaseSyncCredential() {
+                        syncCredential?.clear()
+                        syncHardwareResponse?.clear()
+                        syncHardwareResponse = null
+                    }
+                    try {
+                        WebDavSyncManager.commitLocalThenSync(
+                            uri = targetUri,
+                            bytes = localOutput.toByteArray(),
+                            mergeRemote = { remoteBytes ->
+                                database.mergeData(
+                                    databaseToMergeStream = ByteArrayInputStream(remoteBytes),
+                                    databaseToMergeMasterCredential = syncCredential,
+                                    databaseToMergeChallengeResponseRetriever = syncRetriever,
+                                    limits = context.getLimits(),
+                                    progressTaskUpdater = progressTaskUpdater
+                                )
+                                val mergedOutput = ByteArrayOutputStream()
+                                database.saveData(
+                                    cacheFile = File.createTempFile("db_merge_", ".tmp", context.cacheDir),
+                                    databaseOutputStream = { mergedOutput },
+                                    masterCredential = null,
+                                    challengeResponseRetriever = syncRetriever,
+                                    limits = context.getLimits()
+                                )
+                                mergedOutput.toByteArray()
+                            },
+                            onComplete = { releaseSyncCredential() }
+                        )
+                    } catch (e: Exception) {
+                        releaseSyncCredential()
+                        throw e
+                    }
                 } else {
                     database.saveData(
                         cacheFile = cacheFile,
@@ -129,18 +149,9 @@ open class SaveDatabaseRunnable(
     }
 
     override fun onFinishRun() {
-        // Wait for the in-flight WebDAV mirror sync before clearing the master
-        // credential, so a conflict merge still has the key it needs.
-        WebDavSyncManager.awaitPendingSync()
-        webDavTargetUri?.let { uri ->
-            val state = WebDavSyncManager.getSyncState(uri)
-            if (state.status == WebDavSyncManager.SyncStatus.CONFLICT ||
-                state.status == WebDavSyncManager.SyncStatus.ERROR
-            ) {
-                setError("WebDAV sync ${state.status}: ${state.lastError ?: "local copy saved, conflict copy preserved"}")
-            }
-        }
-        // Need to call super.onFinishRun() in child class
+        // The encrypted database is already committed to the authoritative local
+        // mirror; WebDAV convergence is fully asynchronous, so saving never waits
+        // on the network. Sync status and errors are surfaced in WebDAV settings.
         mMasterCredential?.clear()
         cachedHardwareResponse?.clear()
         afterSaveDatabase?.invoke(result)

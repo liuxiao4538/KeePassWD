@@ -12,9 +12,11 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -33,14 +35,20 @@ object WebDavSyncManager {
 
     private const val MIRROR_ROOT = "webdav-mirror"
     private const val LEGACY_CACHE_ROOT = "webdav"
+    private const val KNOWN_URIS_FILE = "webdav-known-uris.txt"
+    private const val MAX_KNOWN_URIS = 50
     private const val MAX_MERGE_ATTEMPTS = 3
     private const val AWAIT_SYNC_TIMEOUT_MS = 8000L
+    private const val FOREGROUND_SYNC_THROTTLE_MS = 30_000L
+    private const val ALL_SYNCS_KEY = "__all__"
 
     private var appContext: Context? = null
     private val syncExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "keePasswd-webdav-sync").apply { isDaemon = true }
     }
-    private val pendingSync = AtomicReference<Future<*>?>(null)
+    private val pendingSyncs = ConcurrentHashMap<String, Future<*>>()
+    private val knownUris = LinkedHashSet<String>()
+    private val lastForegroundSyncAt = AtomicLong(0L)
 
     enum class SyncStatus { SYNCED, PENDING_UPLOAD, REMOTE_UPDATE, CONFLICT, ERROR }
 
@@ -54,6 +62,49 @@ object WebDavSyncManager {
     fun initialize(context: Context) {
         appContext = context.applicationContext
         WebDavLogger.setEnabled(appContext!!, WebDavConfigStore.loadDevMode(appContext!!))
+        loadKnownUris()
+        WebDavSyncScheduler.schedulePeriodicSync(appContext!!)
+    }
+
+    /** URIs are virtual (webdav://configId/encoded-path) and never carry credentials. */
+    private fun knownUrisFile(): File = File(context().filesDir, KNOWN_URIS_FILE)
+
+    @Synchronized
+    private fun loadKnownUris() {
+        runCatching {
+            val file = knownUrisFile()
+            if (!file.isFile) return
+            knownUris.clear()
+            file.readLines(Charsets.UTF_8).map { it.trim() }.filter { it.startsWith("webdav://") }
+                .take(MAX_KNOWN_URIS).forEach { knownUris.add(it) }
+        }
+    }
+
+    @Synchronized
+    private fun persistKnownUris() {
+        runCatching {
+            writeAtomically(knownUrisFile(), knownUris.joinToString("\n").toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    /** Registers a WebDAV database so foreground and periodic sync can cover it. */
+    fun registerKnownUri(uri: Uri) {
+        runCatching {
+            val raw = uri.toString()
+            var changed = false
+            synchronized(this) {
+                if (!knownUris.contains(raw)) {
+                    knownUris.add(raw)
+                    while (knownUris.size > MAX_KNOWN_URIS) knownUris.remove(knownUris.first())
+                    changed = true
+                }
+            }
+            if (changed) persistKnownUris()
+        }
+    }
+
+    fun getKnownUris(): List<Uri> = synchronized(this) {
+        knownUris.toList().mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
     }
 
     fun appContextOrNull(): Context? = appContext
@@ -64,6 +115,7 @@ object WebDavSyncManager {
     private fun resolve(uri: Uri): Resolved {
         val config = WebDavConfigStore.load(context(), uri.webDavConfigId())
         val path = uri.webDavRemotePath()
+        if (uri.scheme.equals("webdav", ignoreCase = true)) registerKnownUri(uri)
         return Resolved(config, path, config.resolveRemoteUrl(path), cachedFile(uri))
     }
 
@@ -270,9 +322,9 @@ object WebDavSyncManager {
                 log("syncOnce ${r.remoteUrl} EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
                 writeState(r.cacheFile, SyncStatus.ERROR, e.message)
             }
-            onComplete?.invoke(result)
+            runCatching { onComplete?.invoke(result) }
         }
-        pendingSync.set(task)
+        pendingSyncs[r.cacheFile.absolutePath] = task
         return task
     }
 
@@ -286,10 +338,51 @@ object WebDavSyncManager {
         }
     }
 
-    /** Waits for the in-flight sync so master credentials can be cleared safely. */
+    /**
+     * Serial sync for every known WebDAV database. Used on foreground return,
+     * app backgrounding and the periodic alarm so remote changes are pulled
+     * into the local mirror before the user unlocks.
+     */
+    fun syncAllKnown(onComplete: ((Result<Unit>) -> Unit)? = null): Future<*> {
+        val uris = getKnownUris()
+        val task = syncExecutor.submit {
+            val result = runCatching {
+                uris.forEach { uri ->
+                    val r = resolve(uri)
+                    val status = syncOnce(r, null)
+                    log("syncAllKnown ${r.remoteUrl} -> $status")
+                }
+            }
+            result.onFailure { e ->
+                log("syncAllKnown EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
+            }
+            runCatching { onComplete?.invoke(result) }
+        }
+        pendingSyncs[ALL_SYNCS_KEY] = task
+        return task
+    }
+
+    /** Foreground return: throttled so rapid app switches don't hammer the server. */
+    fun requestForegroundSync() {
+        val now = System.currentTimeMillis()
+        val previous = lastForegroundSyncAt.get()
+        if (now - previous < FOREGROUND_SYNC_THROTTLE_MS) return
+        if (!lastForegroundSyncAt.compareAndSet(previous, now)) return
+        syncAllKnown()
+    }
+
+    /** Backgrounding / alarm: no throttle, push local changes promptly. */
+    fun requestBackgroundSyncForAll() {
+        syncAllKnown()
+    }
+
+    /** Waits for all in-flight syncs (tests and legacy synchronous callers). */
     fun awaitPendingSync(timeoutMs: Long = AWAIT_SYNC_TIMEOUT_MS) {
-        pendingSync.get()?.let { task ->
-            runCatching { task.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        pendingSyncs.values.toList().forEach { task ->
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0) return
+            runCatching { task.get(remaining, TimeUnit.MILLISECONDS) }
         }
     }
 

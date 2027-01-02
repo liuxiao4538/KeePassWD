@@ -63,11 +63,15 @@ object AppLifecycleObserver : DefaultLifecycleObserver {
             GlobalScope.launch {
                 _appJustLaunched.emit(Unit)
             }
+            // Pull remote changes into the local mirror before the user unlocks.
+            WebDavSyncManager.requestForegroundSync()
         }
     }
 
     override fun onStop(owner: LifecycleOwner) {
         super.onStop(owner)
         isAppInForeground = false
+        // Push any pending local mirror changes promptly when leaving the app.
+        WebDavSyncManager.requestBackgroundSyncForAll()
     }
 }

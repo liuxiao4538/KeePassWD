@@ -341,6 +341,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name="com.kunzisoft.keepass.webdav.WebDavSyncReceiver"
+            android:exported="false" />
+
         <meta-data android:name="com.sec.android.support.multiwindow" android:value="true" />
     </application>
 </manifest> 

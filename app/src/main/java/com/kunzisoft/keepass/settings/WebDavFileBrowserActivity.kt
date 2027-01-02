@@ -43,6 +43,7 @@ class WebDavFileBrowserActivity : AppCompatActivity() {
     private lateinit var config: WebDavConfig
     private lateinit var pathView: TextView
     private lateinit var statusView: TextView
+    private lateinit var syncStatusView: TextView
     private lateinit var parentButton: Button
     private lateinit var adapter: EntryAdapter
     private val executor = Executors.newSingleThreadExecutor()
@@ -63,6 +64,7 @@ class WebDavFileBrowserActivity : AppCompatActivity() {
 
         pathView = findViewById(R.id.webdav_browser_path)
         statusView = findViewById(R.id.webdav_browser_status)
+        syncStatusView = findViewById(R.id.webdav_browser_sync_status)
         parentButton = findViewById(R.id.webdav_browser_parent)
         val list = findViewById<RecyclerView>(R.id.webdav_browser_list)
         list.layoutManager = LinearLayoutManager(this)
@@ -79,11 +81,42 @@ class WebDavFileBrowserActivity : AppCompatActivity() {
             load()
         }
         findViewById<Button>(R.id.webdav_browser_refresh).setOnClickListener { load() }
+        findViewById<Button>(R.id.webdav_browser_sync).setOnClickListener { syncNow() }
         findViewById<Button>(R.id.webdav_browser_settings).setOnClickListener {
             startActivity(Intent(this, WebDavSettingsActivity::class.java))
         }
 
+        refreshSyncStatus()
         load()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshSyncStatus()
+    }
+
+    private fun refreshSyncStatus() {
+        syncStatusView.text = formatWebDavSyncStatus(this)
+    }
+
+    private fun syncNow() {
+        syncStatusView.text = getString(R.string.webdav_syncing)
+        executor.execute {
+            val result = runCatching { WebDavSyncManager.syncAllKnown().get() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                refreshSyncStatus()
+                load()
+                Toast.makeText(
+                    this,
+                    result.fold(
+                        onSuccess = { getString(R.string.webdav_sync_done) },
+                        onFailure = { "${getString(R.string.webdav_sync_status_error)}: ${it.message}" }
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

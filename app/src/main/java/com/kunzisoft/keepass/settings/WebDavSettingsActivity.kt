@@ -1,6 +1,7 @@
 package com.kunzisoft.keepass.settings
 
 import android.app.AlertDialog
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -19,6 +20,9 @@ import com.kunzisoft.keepass.webdav.WebDavConfig
 import com.kunzisoft.keepass.webdav.WebDavConfigStore
 import com.kunzisoft.keepass.webdav.WebDavLogger
 import com.kunzisoft.keepass.webdav.WebDavSyncManager
+import com.kunzisoft.keepass.webdav.webDavRemotePath
+import java.text.DateFormat
+import java.util.Date
 import java.util.concurrent.Executors
 
 /**
@@ -36,6 +40,7 @@ class WebDavSettingsActivity : AppCompatActivity() {
     private lateinit var allowHttpCheck: CheckBox
     private lateinit var allowSelfSignedCheck: CheckBox
     private lateinit var statusText: TextView
+    private lateinit var syncStatusText: TextView
     private val executor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,6 +55,7 @@ class WebDavSettingsActivity : AppCompatActivity() {
         allowHttpCheck = findViewById(R.id.webdav_allow_http)
         allowSelfSignedCheck = findViewById(R.id.webdav_allow_self_signed)
         statusText = findViewById(R.id.webdav_status_text)
+        syncStatusText = findViewById(R.id.webdav_sync_status_text)
 
         val saved = runCatching { WebDavConfigStore.load(this) }.getOrElse {
             statusText.text = "${getString(R.string.webdav_save_failed)}: ${it.message}"
@@ -74,6 +80,36 @@ class WebDavSettingsActivity : AppCompatActivity() {
             WebDavLogger.setEnabled(this, on)
         }
         findViewById<Button>(R.id.webdav_view_log).setOnClickListener { showLog() }
+        findViewById<Button>(R.id.webdav_sync_now_button).setOnClickListener { syncNow() }
+        refreshSyncStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshSyncStatus()
+    }
+
+    private fun refreshSyncStatus() {
+        syncStatusText.text = formatWebDavSyncStatus(this)
+    }
+
+    private fun syncNow() {
+        syncStatusText.text = getString(R.string.webdav_syncing)
+        executor.execute {
+            val result = runCatching { WebDavSyncManager.syncAllKnown().get() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                refreshSyncStatus()
+                Toast.makeText(
+                    this,
+                    result.fold(
+                        onSuccess = { getString(R.string.webdav_sync_done) },
+                        onFailure = { "${getString(R.string.webdav_sync_status_error)}: ${it.message}" }
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     private fun showLog() {
@@ -197,5 +233,31 @@ internal fun applyWebDavSystemBarsInsets(activity: AppCompatActivity) {
             baseBottom + bars.bottom
         )
         insets
+    }
+}
+
+/** Human-readable sync status for every local WebDAV mirror. */
+internal fun formatWebDavSyncStatus(context: Context): String {
+    val uris = WebDavSyncManager.getKnownUris()
+    if (uris.isEmpty()) return context.getString(R.string.webdav_sync_no_databases)
+    val timeFormat = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+    return buildString {
+        uris.forEachIndexed { index, uri ->
+            if (index > 0) appendLine()
+            val name = uri.webDavRemotePath().substringAfterLast('/').ifEmpty { "vault.kdbx" }
+            val state = runCatching { WebDavSyncManager.getSyncState(uri) }.getOrNull()
+            val statusLabel = when (state?.status) {
+                WebDavSyncManager.SyncStatus.SYNCED -> R.string.webdav_sync_status_synced
+                WebDavSyncManager.SyncStatus.PENDING_UPLOAD -> R.string.webdav_sync_status_pending
+                WebDavSyncManager.SyncStatus.REMOTE_UPDATE -> R.string.webdav_sync_status_remote_update
+                WebDavSyncManager.SyncStatus.CONFLICT -> R.string.webdav_sync_status_conflict
+                WebDavSyncManager.SyncStatus.ERROR -> R.string.webdav_sync_status_error
+                null -> R.string.webdav_sync_never
+            }
+            append("$name · ${context.getString(statusLabel)}")
+            val syncedAt = state?.lastSyncAt ?: 0L
+            if (syncedAt > 0L) append(" · ${timeFormat.format(Date(syncedAt))}")
+            state?.lastError?.let { append(" · $it") }
+        }
     }
 }
