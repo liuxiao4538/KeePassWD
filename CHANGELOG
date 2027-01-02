@@ -1,3 +1,12 @@
+KeePassWD(4.6.3-webdav-test8)
+ * Adopt Floccus-style local mirror + background two-way sync (still direct Nutstore/坚果云 WebDAV, no DAVx5/SAF):
+ * Add WebDavMirror (pure three-way decision: local SHA-256 vs baseline SHA-256 vs remote ETag -> NO_OP / UPLOAD / DOWNLOAD / MERGE)
+ * Add persistent local authoritative copy in filesDir/webdav-mirror (one-time migration from cacheDir) with baseline copy, baseline ETag and sync state sidecar
+ * Add serial single-thread sync executor; openInputStream returns local copy with 0 network requests and schedules background sync; commitLocalThenSync saves locally first and uploads asynchronously with If-Match CAS
+ * Add awaitPendingSync() so SaveDatabaseRunnable releases master credential only after the sync / KDBX mergeData() finishes, and reports CONFLICT/ERROR instead of silently succeeding
+ * Add 13 unit tests (7 pure three-way decisions + 5 Robolectric end-to-end mirror sync tests): 139 tests pass
+ * Change versionCode (46308) and versionName (4.6.3-webdav-test8)
+
 KeePassWD(4.6.3-webdav-test7)
  * Speed up WebDAV reads and writes (direct Nutstore/坚果云 connection preserved, no DAVx5 mount):
  * Add shared OkHttpClient + ConnectionPool (8 idle / 5 min) keyed by TLS & timeout settings; eliminates a fresh TLS handshake (~150-200 ms) on every HEAD/GET/PUT/PROPFIND

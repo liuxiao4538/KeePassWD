@@ -14,10 +14,72 @@
 | `4.6.3-webdav-test5` | `5599382` | 改用 OkHttp 修复 PROPFIND 501、适配坚果云无引号 ETag 修复 PUT 412；真实坚果云端到端验证通过 | 122 项单元测试通过 | [Release test5](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test5) |
 | `4.6.3-webdav-test6` | `46ae0ba` | 修复状态栏碰撞、应用与界面显示名称改为 KeePassWD | 122 项单元测试通过 | [Release test6](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test6) |
 | `4.6.3-webdav-test7` | `cbe4c85` | 直连坚果云读写提速：连接池复用、预认证 Basic、条件 GET 304、点击预取 | 126 项单元测试通过 | [Release test7](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test7) |
+| `4.6.3-webdav-test8` | 本提交 | 借 Floccus 思路改为本地权威副本 + 基线快照 + 后台双向同步，打开/保存均 0 网络等待 | 139 项单元测试通过 | [Release test8](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test8) |
 
 ---
 
-## 二、`4.6.3-webdav-test7`（当前版本）
+## 二、`4.6.3-webdav-test8`（当前版本）
+
+### 背景：用户设想
+
+> 「我是想借 floccus 的思路同步数据。」
+
+Floccus 的本质不是「少读几次 WebDAV」，而是**把设备本地数据升格为权威副本，WebDAV 只当同步中转**：本地书签 + 上次同步缓存快照 + 远端文件三方比较，变更事件与 15 分钟定时触发后台双向同步，`.lock` + `If-Match` 防并发，默认策略为双向合并。
+
+### 关键差异与映射
+
+| Floccus | KeePassWD（test8） | 说明 |
+|---|---|---|
+| 浏览器原生书签（本地主副本） | `filesDir/webdav-mirror/<configId>/<hash>/<name>.kdbx` | 持久化，系统清缓存不会丢 |
+| 上次同步缓存快照 `cacheTree` | `<name>.kdbx.base` + `<name>.kdbx.etag` | 上次与云端一致的密文与 ETag |
+| 三方 diff 合并（XBEL XML 逐条） | `WebDavMirror.decide()` 哈希三方判定 + `database.mergeData()` 语义合并 | `.kdbx` 是加密二进制，密文层无法逐条 diff；解密后按条目 UUID 合并 |
+| `.lock` 锁文件 + `If-Match` | 单线程串行执行器 + `If-Match` CAS | 坚果云对 `LOCK`/`MOVE` 支持不稳定，CAS + 语义合并更可靠 |
+| 变更事件 + 15 分钟定时触发 | 打开/解锁、保存、文件选择预热触发后台同步 | 不引入 WorkManager（minSdk 19 约束） |
+
+### 三方状态机（WebDavMirror）
+
+| 本地 vs 基线 | 远端 vs 基线 | 判定 | 动作 |
+|---|---|---|---|
+| 相同 | 相同（304） | `NO_OP` | 无请求 |
+| 不同 | 相同（304） | `UPLOAD` | `PUT If-Match: baseETag` 上传本地副本，成功后更新基线 |
+| 相同 | 不同（200） | `DOWNLOAD` | 原子替换本地副本与基线，更新 ETag |
+| 不同 | 不同（200） | `MERGE` | 有主凭据时 `database.mergeData()` 合并后 CAS 写回；无凭据时落 `.conflict-*.kdbx` 副本并标记 `CONFLICT`，绝不盲覆盖 |
+
+### 新增（Add）
+
+- `database/.../webdav/WebDavMirror.kt`：纯函数三方判定 + SHA-256，7 项单元测试。
+- `WebDavSyncManager`：持久本地权威副本、`baseFile`/`etagFile`/`stateFile` 三件 sidecar、`SyncStatus`（SYNCED / PENDING_UPLOAD / REMOTE_UPDATE / CONFLICT / ERROR）、`getSyncState()`、`commitLocalThenSync()`、`requestBackgroundSync()`、`awaitPendingSync()`、`uploadWithCas()`、单线程串行 `syncExecutor`。
+- `WebDavMirrorSyncTest.kt`：5 项 Robolectric 端到端镜像同步测试（本地读 0 请求、本地改上传、远端改下载、双方改合并、无凭据冲突副本）。
+- 旧 `cacheDir/webdav` → `filesDir/webdav-mirror` 一次性迁移（含 `.etag` 转基线）。
+
+### 修改（Change）
+
+- `WebDavSyncManager.openInputStream()`：由内联条件 GET 改为**直接返回本地权威副本（0 网络请求）**，随后调度后台镜像同步；首次无副本时 `downloadInitial()` 建立本地副本、基线与 ETag。
+- `WebDavSyncManager.prefetch()`：PROPFIND ETag 命中基线时 0 请求，否则后台同步。
+- `SaveDatabaseRunnable`：WebDAV 保存改为 `commitLocalThenSync()`（本地立即落盘，后台追平）；`onFinishRun()` 先 `awaitPendingSync()` 再清理 `mMasterCredential`，确保冲突合并能拿到主凭据；若同步状态为 `CONFLICT`/`ERROR` 则 `setError()` 上报，避免静默失败。
+- `app/build.gradle.kts`：`versionCode = 46308`、`versionName = "4.6.3-webdav-test8"`。
+
+### 删除（Remove）
+
+- `WebDavSyncManager.FRESH_WINDOW_MS` 3 秒新鲜窗口与 `freshUrl`/`freshUntilMs`：本地样本已是权威，不再需要短时间窗口去重。
+- `openInputStream()` 内联的 `HEAD`/`GET If-None-Match` 校验逻辑（统一迁至后台 `syncOnce()`）。
+- `cacheDir` 作为权威副本的角色（保留 `.conflict-*.kdbx` 冲突副本目录）。
+
+### 修复（Fix）
+
+- 系统清理 `cacheDir` 会丢失本地副本的风险：权威副本迁至 `filesDir` 并做一次性迁移。
+- 异步保存下主凭据被提前清理导致无法合并：由 `awaitPendingSync()` 保证顺序。
+- 后台无凭据时双方同时修改：保留本地副本、生成 `.conflict-*.kdbx` 副本并上报 `CONFLICT`，不盲覆盖远端。
+
+### 验证
+
+- `:database:testDebugUnitTest`：**139 项单元测试通过**（含 5 项 Robolectric 三方同步端到端测试）；`:app:assembleLibreDebug` 构建成功。
+- APK 核验：`application-label:'KeePassWD'`、`versionCode='46308'`、`versionName='4.6.3-webdav-test8'`。
+- 传输层沿用 test7 已真实坚果云验证的 OkHttp 实现，本轮未改动协议层与用户真实 `.kdbx`。
+
+---
+
+## 三、`4.6.3-webdav-test7`（已归档）
 
 ### 背景：用户实测反馈
 
@@ -76,7 +138,7 @@
 
 ---
 
-## 三、`4.6.3-webdav-test6`（已归档）
+## 四、`4.6.3-webdav-test6`（已归档）
 
 ### 背景：用户实测反馈
 
@@ -113,7 +175,7 @@
 
 ---
 
-## 四、`4.6.3-webdav-test5`（已归档）
+## 五、`4.6.3-webdav-test5`（已归档）
 
 ### 背景：开发模式日志定位到两个真实协议故障
 
@@ -157,7 +219,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 五、`4.6.3-webdav-test4`（已归档）
+## 六、`4.6.3-webdav-test4`（已归档）
 
 ### 背景：用户实测「无法连接服务器」与开发模式诉求
 
@@ -194,7 +256,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 六、`4.6.3-webdav-test3`（已归档）
+## 七、`4.6.3-webdav-test3`（已归档）
 
 ### 修复（Fix）—— 用户实测「三个按钮都回首页且配置未保存」
 
@@ -226,7 +288,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 七、`4.6.3-webdav-test2`
+## 八、`4.6.3-webdav-test2`
 
 ### 新增（Add）
 
@@ -272,7 +334,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 八、`4.6.3-webdav-test1`（初版）
+## 九、`4.6.3-webdav-test1`（初版）
 
 ### 新增（Add）
 - `INTERNET` 权限与 WebDAV 设置页、首页入口、偏好设置入口（`AndroidManifest.xml`、`WebDavSettingsActivity.kt`、`MainPreferenceFragment.kt`、`preferences.xml`、`activity_file_selection.xml`）。
@@ -293,7 +355,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 九、文件级统计
+## 十、文件级统计
 
 | 版本 | 文件数 | 新增行 | 删除行 |
 |---|---|---|---|
@@ -303,7 +365,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 | `4.6.3-webdav-test4` | 12 | +266 | -19 |
 | `4.6.3-webdav-test5` | 6 | +207 | -176 |
 
-## 十、迭代约定
+## 十一、迭代约定
 
 后续每次改动遵循同一流程：
 1. 代码改动 + 单元测试：`:database:testDebugUnitTest :app:assembleLibreDebug` 全绿。

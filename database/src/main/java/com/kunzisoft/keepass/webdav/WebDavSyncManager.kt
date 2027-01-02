@@ -12,27 +12,43 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Bridges WebDAV storage into KeePassDX's existing URI stream API.
- * callers do not need to know whether a database lives on SAF or WebDAV.
+ * Floccus-style local mirror + background two-way sync for WebDAV KDBX files.
  *
- * All network I/O happens on the caller's thread; KeePassDX invokes load/save
- * from its background DatabaseTaskNotificationService.
+ * Three copies exist per remote database:
+ *   - local copy   ([cachedFile]): authoritative for reads and writes; always local, 0 RTT
+ *   - baseline copy ([baseFile]): last version known to match the server (Floccus cacheTree)
+ *   - baseline ETag ([etagFile]): server version the baseline was synced against
+ *
+ * A single serial executor runs the sync loop so there is never a concurrent PUT.
+ * Reads never wait on the network; saves commit locally first and let the sync
+ * loop catch up with If-Match CAS + KeePassDX database.mergeData() on conflict.
  */
 object WebDavSyncManager {
 
-    private const val CACHE_ROOT = "webdav"
+    private const val MIRROR_ROOT = "webdav-mirror"
+    private const val LEGACY_CACHE_ROOT = "webdav"
     private const val MAX_MERGE_ATTEMPTS = 3
-    // Avoid repeating an ETag check inside the same open flow (ensureCached ->
-    // credential prompt -> load). Saving always uses ETag CAS, so this short
-    // freshness window never weakens conflict protection.
-    private const val FRESH_WINDOW_MS = 3000L
+    private const val AWAIT_SYNC_TIMEOUT_MS = 8000L
 
     private var appContext: Context? = null
-    @Volatile
-    private var freshUrl: String? = null
-    private var freshUntilMs = 0L
+    private val syncExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "keePasswd-webdav-sync").apply { isDaemon = true }
+    }
+    private val pendingSync = AtomicReference<Future<*>?>(null)
+
+    enum class SyncStatus { SYNCED, PENDING_UPLOAD, REMOTE_UPDATE, CONFLICT, ERROR }
+
+    data class SyncState(
+        val status: SyncStatus = SyncStatus.SYNCED,
+        val lastSyncAt: Long = 0L,
+        val lastError: String? = null
+    )
 
     @JvmStatic
     fun initialize(context: Context) {
@@ -58,29 +74,92 @@ object WebDavSyncManager {
         val cacheFile: File
     )
 
-    /** Stable local cache file that keeps the original remote filename (used by FileDatabaseInfo). */
+    /** Stable local authoritative copy, kept in filesDir so the OS never purges it. */
     fun cachedFile(uri: Uri): File {
         val configId = uri.webDavConfigId()
         val path = uri.webDavRemotePath()
-        val dir = File(context().cacheDir, "$CACHE_ROOT/$configId/${hash(path).take(16)}")
+        val dir = File(context().filesDir, "$MIRROR_ROOT/$configId/${hash(path).take(16)}")
         val name = path.substringAfterLast('/').ifEmpty { "vault.kdbx" }
-        return File(dir, name)
+        val target = File(dir, name)
+        migrateLegacyCache(configId, path, dir, name, target)
+        return target
     }
 
-    private fun etagFile(cacheFile: File): File = File(cacheFile.parentFile, "${cacheFile.name}.etag")
+    /** One-time migration from test1..test7 cacheDir storage to persistent filesDir. */
+    private fun migrateLegacyCache(
+        configId: String,
+        path: String,
+        newDir: File,
+        name: String,
+        target: File
+    ) {
+        if (target.isFile) return
+        val oldDir = File(context().cacheDir, "$LEGACY_CACHE_ROOT/$configId/${hash(path).take(16)}")
+        val oldFile = File(oldDir, name)
+        if (!oldFile.isFile) return
+        runCatching {
+            newDir.mkdirs()
+            if (oldFile.renameTo(target)) {
+                val oldEtag = File(oldDir, "$name.etag")
+                if (oldEtag.isFile) {
+                    val etag = oldEtag.readText().trim()
+                    if (etag.isNotEmpty()) {
+                        storeETag(target, etag)
+                        writeAtomically(baseFile(target), oldFile.readBytes())
+                    }
+                }
+                oldDir.deleteRecursively()
+                log("migrated legacy cache to filesDir: ${target.name}")
+            }
+        }
+    }
 
-    fun getStoredETag(uri: Uri): String? {
-        val file = etagFile(cachedFile(uri))
+    private fun baseFile(localFile: File): File = File(localFile.parentFile, "${localFile.name}.base")
+    private fun etagFile(localFile: File): File = File(localFile.parentFile, "${localFile.name}.etag")
+    private fun stateFile(localFile: File): File = File(localFile.parentFile, "${localFile.name}.state")
+
+    fun getStoredETag(uri: Uri): String? = readETag(cachedFile(uri))
+
+    private fun readETag(localFile: File): String? {
+        val file = etagFile(localFile)
         return if (file.exists()) file.readText().trim().ifEmpty { null } else null
     }
 
-    private fun storeETag(cacheFile: File, etag: String?) {
-        val file = etagFile(cacheFile)
+    private fun storeETag(localFile: File, etag: String?) {
+        val file = etagFile(localFile)
         if (etag.isNullOrEmpty()) file.delete() else writeAtomically(file, etag.toByteArray(Charsets.UTF_8))
     }
 
     private fun effectiveETag(etag: String?, lastModified: Long): String? =
         etag ?: lastModified.takeIf { it > 0 }?.let { "${WebDavClient.LASTMOD_PREFIX}$it" }
+
+    fun getSyncState(uri: Uri): SyncState = readState(cachedFile(uri))
+
+    private fun readState(localFile: File): SyncState {
+        val file = stateFile(localFile)
+        if (!file.isFile) return SyncState()
+        return runCatching {
+            val map = file.readLines(Charsets.UTF_8).associate { line ->
+                val idx = line.indexOf('=')
+                if (idx > 0) line.substring(0, idx) to line.substring(idx + 1) else "" to ""
+            }
+            SyncState(
+                status = map["status"]?.let { runCatching { SyncStatus.valueOf(it) }.getOrNull() }
+                    ?: SyncStatus.SYNCED,
+                lastSyncAt = map["lastSyncAt"]?.toLongOrNull() ?: 0L,
+                lastError = map["lastError"]?.takeIf { it.isNotEmpty() }
+            )
+        }.getOrDefault(SyncState())
+    }
+
+    private fun writeState(localFile: File, status: SyncStatus, error: String? = null) {
+        val content = buildString {
+            appendLine("status=$status")
+            appendLine("lastSyncAt=${System.currentTimeMillis()}")
+            if (error != null) appendLine("lastError=${error.replace('\n', ' ').take(300)}")
+        }
+        runCatching { writeAtomically(stateFile(localFile), content.toByteArray(Charsets.UTF_8)) }
+    }
 
     /** Lists entries of a remote collection for the WebDAV file browser. */
     fun listDirectory(config: WebDavConfig, remotePath: String): List<WebDavClient.Entry> {
@@ -100,105 +179,225 @@ object WebDavSyncManager {
         return WebDavClient(config).propfind(dirUrl)
     }
 
-    /** Ensures a local cache exists for a selected remote file (used by FileDatabaseInfo). */
+    /** Ensures a local authoritative copy exists (used by FileDatabaseInfo). */
     fun ensureCached(uri: Uri): File {
         val r = resolve(uri)
         if (r.cacheFile.isFile) return r.cacheFile
         return try {
-            openInputStream(uri).use { /* download populates cache */ }
+            downloadInitial(r)
             r.cacheFile
         } catch (_: Exception) {
             r.cacheFile
         }
     }
 
-    private fun markFresh(remoteUrl: String) {
-        freshUrl = remoteUrl
-        freshUntilMs = System.currentTimeMillis() + FRESH_WINDOW_MS
-    }
-
-    private fun isFresh(remoteUrl: String): Boolean =
-        remoteUrl == freshUrl && System.currentTimeMillis() < freshUntilMs
-
     private fun log(message: String) {
         appContextOrNull()?.let { WebDavLogger.log(it, message) }
     }
 
     /**
-     * Warms the local cache while the user enters the master password.
-     * [knownETag] comes from the PROPFIND directory listing; when it matches
-     * the cached ETag the server has not changed and no network call is needed.
+     * Warms the local mirror while the user enters the master password.
+     * PROPFIND already gave us the remote ETag; when it matches the baseline,
+     * no network request is needed at all.
      */
     fun prefetch(uri: Uri, knownETag: String? = null) {
         runCatching {
             val r = resolve(uri)
-            if (r.cacheFile.isFile && knownETag != null && knownETag == getStoredETag(uri)) {
-                markFresh(r.remoteUrl)
-                log("prefetch cache matches PROPFIND ETag (no request): ${r.remoteUrl}")
+            if (r.cacheFile.isFile && knownETag != null && knownETag == readETag(r.cacheFile)) {
+                log("prefetch local mirror matches PROPFIND ETag (no request): ${r.remoteUrl}")
                 return
             }
-            openInputStream(uri).use { /* download populates cache */ }
+            if (!r.cacheFile.isFile) downloadInitial(r)
+            requestBackgroundSync(uri)
         }
     }
 
+    /**
+     * Opens the authoritative local copy with zero network I/O.
+     * A background mirror sync is scheduled after returning so the copy
+     * converges with the server without holding up the unlock flow.
+     */
     fun openInputStream(uri: Uri): InputStream {
         val r = resolve(uri)
-        val client = WebDavClient(r.config)
-        val storedETag = getStoredETag(uri)
-        try {
-            if (isFresh(r.remoteUrl) && r.cacheFile.isFile) {
-                log("openInputStream fresh cache (skip network): ${r.remoteUrl}")
-                return FileInputStream(r.cacheFile)
-            }
-            val etagTag = storedETag?.takeIf { !it.startsWith(WebDavClient.LASTMOD_PREFIX) }
-            if (r.cacheFile.isFile && etagTag != null) {
-                // Single conditional GET: 304 -> reuse cache (1 RTT),
-                // 200 -> fresh bytes directly (1 RTT instead of HEAD + GET).
-                val conditional = try {
-                    client.getIfChanged(r.remoteUrl, etagTag)
-                } catch (e: WebDavHttpException) {
-                    if (e.status == 501 || e.status == 400 || e.status == 405) null else throw e
-                }
-                if (conditional != null && conditional.notModified) {
-                    log("openInputStream 304 cache hit: ${r.remoteUrl}")
-                    markFresh(r.remoteUrl)
-                    return FileInputStream(r.cacheFile)
-                }
-                if (conditional != null) {
-                    writeAtomically(r.cacheFile, conditional.bytes)
-                    storeETag(r.cacheFile, effectiveETag(conditional.etag, conditional.lastModified))
-                    markFresh(r.remoteUrl)
-                    return FileInputStream(r.cacheFile)
-                }
-            } else if (r.cacheFile.isFile && storedETag != null) {
-                // Only a Last-Modified fallback tag: HEAD is cheaper than downloading.
-                val head = try {
-                    client.head(r.remoteUrl)
-                } catch (_: WebDavException) {
-                    null
-                }
-                if (head != null && effectiveETag(head.etag, head.lastModified) == storedETag) {
-                    log("openInputStream Last-Modified cache hit: ${r.remoteUrl}")
-                    markFresh(r.remoteUrl)
-                    return FileInputStream(r.cacheFile)
-                }
-            }
-            val response = client.get(r.remoteUrl)
-            writeAtomically(r.cacheFile, response.bytes)
-            storeETag(r.cacheFile, effectiveETag(response.etag, response.lastModified))
-            markFresh(r.remoteUrl)
-            return FileInputStream(r.cacheFile)
-        } catch (e: WebDavNotFoundException) {
-            r.cacheFile.delete()
-            storeETag(r.cacheFile, null)
-            freshUrl = null
-            throw e
-        } catch (e: IOException) {
-            // Offline fallback: allow opening the last known good local copy
-            if (e is WebDavHttpException || e is WebDavAuthException || e is WebDavConflictException) throw e
-            if (r.cacheFile.isFile) return FileInputStream(r.cacheFile)
-            throw WebDavException("Unable to download ${r.remoteUrl} and no local cache exists", e)
+        if (!r.cacheFile.isFile) {
+            downloadInitial(r)
+        } else {
+            requestBackgroundSync(uri)
         }
+        return FileInputStream(r.cacheFile)
+    }
+
+    /** First-time download: establishes local copy, baseline copy and baseline ETag. */
+    private fun downloadInitial(r: Resolved) {
+        val client = WebDavClient(r.config)
+        val response = client.get(r.remoteUrl)
+        if (response.bytes.isEmpty()) throw WebDavException("Empty remote database: ${r.remoteUrl}")
+        val etag = effectiveETag(response.etag, response.lastModified)
+        writeAtomically(r.cacheFile, response.bytes)
+        writeAtomically(baseFile(r.cacheFile), response.bytes)
+        storeETag(r.cacheFile, etag)
+        writeState(r.cacheFile, SyncStatus.SYNCED)
+        log("downloadInitial ${r.remoteUrl} -> ${response.bytes.size} bytes etag=$etag")
+    }
+
+    /**
+     * Commits encrypted bytes to the local authoritative copy immediately, then
+     * schedules the three-way sync on the serial executor. Returns a handle so
+     * the caller can wait before releasing in-memory master credentials.
+     */
+    fun commitLocalThenSync(
+        uri: Uri,
+        bytes: ByteArray,
+        mergeRemote: ((ByteArray) -> ByteArray)? = null,
+        onComplete: ((Result<SyncStatus>) -> Unit)? = null
+    ): Future<*> {
+        require(bytes.isNotEmpty()) { "Refusing to save an empty database" }
+        val r = resolve(uri)
+        writeAtomically(r.cacheFile, bytes)
+        writeState(r.cacheFile, SyncStatus.PENDING_UPLOAD)
+        log("commitLocalThenSync local=${bytes.size} bytes -> ${r.remoteUrl}")
+        return enqueueSync(r, mergeRemote, onComplete)
+    }
+
+    private fun enqueueSync(
+        r: Resolved,
+        mergeRemote: ((ByteArray) -> ByteArray)?,
+        onComplete: ((Result<SyncStatus>) -> Unit)? = null
+    ): Future<*> {
+        val task = syncExecutor.submit {
+            val result = runCatching { syncOnce(r, mergeRemote) }
+            result.onFailure { e ->
+                log("syncOnce ${r.remoteUrl} EXCEPTION ${e.javaClass.simpleName}: ${e.message}")
+                writeState(r.cacheFile, SyncStatus.ERROR, e.message)
+            }
+            onComplete?.invoke(result)
+        }
+        pendingSync.set(task)
+        return task
+    }
+
+    /** Non-blocking background sync without merge credentials (open / network restore). */
+    fun requestBackgroundSync(uri: Uri) {
+        val r = runCatching { resolve(uri) }.getOrNull() ?: return
+        enqueueSync(r, null) { result ->
+            result.onFailure { e ->
+                log("background sync ${r.remoteUrl} failed: ${e.message}")
+            }
+        }
+    }
+
+    /** Waits for the in-flight sync so master credentials can be cleared safely. */
+    fun awaitPendingSync(timeoutMs: Long = AWAIT_SYNC_TIMEOUT_MS) {
+        pendingSync.get()?.let { task ->
+            runCatching { task.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        }
+    }
+
+    /** Three-way mirror sync: local copy vs baseline copy vs remote ETag. */
+    private fun syncOnce(r: Resolved, mergeRemote: ((ByteArray) -> ByteArray)?): SyncStatus {
+        val localFile = r.cacheFile
+        if (!localFile.isFile) {
+            downloadInitial(r)
+            return SyncStatus.SYNCED
+        }
+        val localBytes = localFile.readBytes()
+        val baseFile = baseFile(localFile)
+        val baseBytes = if (baseFile.isFile) baseFile.readBytes() else null
+        val baseETag = readETag(localFile)
+        val client = WebDavClient(r.config)
+
+        val response = try {
+            if (baseETag != null && !baseETag.startsWith(WebDavClient.LASTMOD_PREFIX)) {
+                client.getIfChanged(r.remoteUrl, baseETag)
+            } else {
+                client.get(r.remoteUrl)
+            }
+        } catch (e: WebDavHttpException) {
+            if (e.status == 501 || e.status == 400 || e.status == 405) client.get(r.remoteUrl) else throw e
+        }
+        val remoteChanged = response == null || !response.notModified
+        val remoteETag = response?.let { effectiveETag(it.etag, it.lastModified) }
+        val decision = WebDavMirror.decide(
+            localHash = WebDavMirror.sha256(localBytes),
+            baseHash = baseBytes?.let { WebDavMirror.sha256(it) },
+            baseETag = baseETag,
+            remoteETag = remoteETag,
+            remoteChanged = remoteChanged
+        )
+        log("syncOnce ${r.remoteUrl} decision=$decision remoteChanged=$remoteChanged baseETag=$baseETag remoteETag=$remoteETag")
+
+        return when (decision) {
+            WebDavMirror.Decision.NO_OP -> {
+                writeState(localFile, SyncStatus.SYNCED)
+                log("syncOnce ${r.remoteUrl} NO_OP (304 cache hit)")
+                SyncStatus.SYNCED
+            }
+
+            WebDavMirror.Decision.DOWNLOAD -> {
+                val fresh = response?.takeUnless { it.notModified } ?: client.get(r.remoteUrl)
+                if (fresh.bytes.isEmpty()) throw WebDavException("Empty remote database: ${r.remoteUrl}")
+                val newETag = effectiveETag(fresh.etag, fresh.lastModified)
+                writeAtomically(localFile, fresh.bytes)
+                writeAtomically(baseFile, fresh.bytes)
+                storeETag(localFile, newETag)
+                writeState(localFile, SyncStatus.SYNCED)
+                log("syncOnce ${r.remoteUrl} DOWNLOAD ${fresh.bytes.size} bytes etag=$newETag")
+                SyncStatus.SYNCED
+            }
+
+            WebDavMirror.Decision.UPLOAD -> {
+                val newETag = uploadWithCas(client, r, localBytes, baseETag)
+                writeAtomically(baseFile, localBytes)
+                storeETag(localFile, newETag)
+                writeState(localFile, SyncStatus.SYNCED)
+                log("syncOnce ${r.remoteUrl} UPLOAD ${localBytes.size} bytes newETag=$newETag")
+                SyncStatus.SYNCED
+            }
+
+            WebDavMirror.Decision.MERGE -> {
+                val remote = response?.takeUnless { it.notModified } ?: client.get(r.remoteUrl)
+                val currentRemoteETag = effectiveETag(remote.etag, remote.lastModified)
+                val merged = runCatching { mergeRemote?.invoke(remote.bytes) }.getOrNull()
+                if (merged == null || merged.isEmpty()) {
+                    saveConflictCopy(r, localBytes)
+                    writeState(localFile, SyncStatus.CONFLICT, "Remote and local both changed; merge unavailable")
+                    log("syncOnce ${r.remoteUrl} CONFLICT -> conflict copy saved")
+                    SyncStatus.CONFLICT
+                } else {
+                    val newETag = uploadWithCas(client, r, merged, currentRemoteETag)
+                    writeAtomically(localFile, merged)
+                    writeAtomically(baseFile, merged)
+                    storeETag(localFile, newETag)
+                    writeState(localFile, SyncStatus.SYNCED)
+                    log("syncOnce ${r.remoteUrl} MERGE ${merged.size} bytes newETag=$newETag")
+                    SyncStatus.SYNCED
+                }
+            }
+        }
+    }
+
+    private fun uploadWithCas(
+        client: WebDavClient,
+        r: Resolved,
+        bytes: ByteArray,
+        expectedETag: String?
+    ): String? {
+        repeat(MAX_MERGE_ATTEMPTS) { attempt ->
+            try {
+                return client.put(r.remoteUrl, bytes, expectedETag)
+                    ?: client.head(r.remoteUrl)?.let { effectiveETag(it.etag, it.lastModified) }
+            } catch (e: WebDavConflictException) {
+                if (attempt == MAX_MERGE_ATTEMPTS - 1) throw e
+                // Another client wrote between GET and PUT; refresh the ETag and retry CAS.
+                val head = client.head(r.remoteUrl)
+                val refreshed = head?.let { effectiveETag(it.etag, it.lastModified) }
+                if (refreshed == null || refreshed == expectedETag) throw e
+                log("uploadWithCas ${r.remoteUrl} 412, refreshed ETag=$refreshed, retry ${attempt + 1}")
+                return client.put(r.remoteUrl, bytes, refreshed)
+                    ?: client.head(r.remoteUrl)?.let { effectiveETag(it.etag, it.lastModified) }
+            }
+        }
+        throw WebDavConflictException("CAS upload failed after $MAX_MERGE_ATTEMPTS attempts: ${r.remoteUrl}")
     }
 
     /** Returns an OutputStream that commits to WebDAV on close() using ETag preconditions. */
@@ -214,13 +413,9 @@ object WebDavSyncManager {
                 closed = true
                 val bytes = uploadTemp.readBytes()
                 try {
-                    val etag = uploadOnce(r, bytes, getStoredETag(uri))
-                    writeAtomically(r.cacheFile, bytes)
-                    storeETag(r.cacheFile, etag)
-                    markFresh(r.remoteUrl)
-                } catch (e: WebDavConflictException) {
-                    saveConflictCopy(r, bytes)
-                    throw e
+                    commitLocalThenSync(uri, bytes).get(AWAIT_SYNC_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                } catch (e: Exception) {
+                    throw IOException("WebDAV sync failed: ${e.message}", e)
                 } finally {
                     uploadTemp.delete()
                 }
@@ -229,46 +424,21 @@ object WebDavSyncManager {
     }
 
     /**
-     * Uploads local ciphertext; on 412/409 downloads remote ciphertext and asks [mergeRemote]
-     * to decrypt & merge both versions, then retries with the fresh ETag. Never blind-overwrites.
+     * Backward-compatible synchronous entry point: commits locally and waits for
+     * the three-way sync to finish.
      */
     fun uploadWithAutoMerge(
         uri: Uri,
         localBytes: ByteArray,
         mergeRemote: (remoteBytes: ByteArray) -> ByteArray
     ) {
-        val r = resolve(uri)
-        val client = WebDavClient(r.config)
-        var candidate = localBytes
-        var expectedETag = getStoredETag(uri)
-
-        repeat(MAX_MERGE_ATTEMPTS) { attempt ->
-            try {
-                val newETag = client.put(r.remoteUrl, candidate, expectedETag)
-                    ?: client.head(r.remoteUrl)?.let { effectiveETag(it.etag, it.lastModified) }
-                writeAtomically(r.cacheFile, candidate)
-                storeETag(r.cacheFile, newETag)
-                markFresh(r.remoteUrl)
-                return
-            } catch (e: WebDavConflictException) {
-                if (attempt == MAX_MERGE_ATTEMPTS - 1) {
-                    saveConflictCopy(r, candidate)
-                    throw e
-                }
-                val remote = client.get(r.remoteUrl)
-                expectedETag = effectiveETag(remote.etag, remote.lastModified)
-                candidate = mergeRemote(remote.bytes)
-            }
-        }
+        commitLocalThenSync(uri, localBytes, mergeRemote).get(AWAIT_SYNC_TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
-
-    private fun uploadOnce(r: Resolved, bytes: ByteArray, expectedETag: String?): String? =
-        WebDavClient(r.config).put(r.remoteUrl, bytes, expectedETag)
 
     private fun saveConflictCopy(r: Resolved, localBytes: ByteArray) {
         val suffix = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val conflictName = r.cacheFile.nameWithoutExtension + ".conflict-$suffix.kdbx"
-        val conflictDir = File(context().cacheDir, "$CACHE_ROOT/conflicts")
+        val conflictDir = File(context().cacheDir, "$LEGACY_CACHE_ROOT/conflicts")
         conflictDir.mkdirs()
         try {
             writeAtomically(File(conflictDir, conflictName), localBytes)
@@ -286,8 +456,8 @@ object WebDavSyncManager {
     }
 
     fun clearCache(configId: String) {
-        val dir = File(context().cacheDir, "$CACHE_ROOT/$configId")
-        dir.deleteRecursively()
+        File(context().filesDir, "$MIRROR_ROOT/$configId").deleteRecursively()
+        File(context().cacheDir, "$LEGACY_CACHE_ROOT/$configId").deleteRecursively()
     }
 
     private fun writeAtomically(target: File, bytes: ByteArray) {

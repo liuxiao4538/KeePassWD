@@ -48,6 +48,7 @@ open class SaveDatabaseRunnable(
 ) : ActionRunnable() {
 
     private var mMasterCredential: MasterCredential? = null
+    private var webDavTargetUri: Uri? = null
     var afterSaveDatabase: ((Result) -> Unit)? = null
 
     private var cachedHardwareResponse: ByteArray? = null
@@ -78,25 +79,32 @@ open class SaveDatabaseRunnable(
                         challengeResponseRetriever = cachingRetriever,
                         limits = context.getLimits()
                     )
-                    // Conditional PUT with ETag; on conflict decrypt & merge remote database first
-                    WebDavSyncManager.uploadWithAutoMerge(targetUri, localOutput.toByteArray()) { remoteBytes ->
-                        database.mergeData(
-                            databaseToMergeStream = ByteArrayInputStream(remoteBytes),
-                            databaseToMergeMasterCredential = mMasterCredential,
-                            databaseToMergeChallengeResponseRetriever = cachingRetriever,
-                            limits = context.getLimits(),
-                            progressTaskUpdater = progressTaskUpdater
-                        )
-                        val mergedOutput = ByteArrayOutputStream()
-                        database.saveData(
-                            cacheFile = File.createTempFile("db_merge_", ".tmp", context.cacheDir),
-                            databaseOutputStream = { mergedOutput },
-                            masterCredential = null,
-                            challengeResponseRetriever = cachingRetriever,
-                            limits = context.getLimits()
-                        )
-                        mergedOutput.toByteArray()
-                    }
+                    // Floccus-style local mirror: commit the encrypted database locally
+                    // immediately, then let the serial sync loop converge with WebDAV
+                    // (If-Match CAS + KDBX semantic merge on conflict).
+                    webDavTargetUri = targetUri
+                    WebDavSyncManager.commitLocalThenSync(
+                        uri = targetUri,
+                        bytes = localOutput.toByteArray(),
+                        mergeRemote = { remoteBytes ->
+                            database.mergeData(
+                                databaseToMergeStream = ByteArrayInputStream(remoteBytes),
+                                databaseToMergeMasterCredential = mMasterCredential,
+                                databaseToMergeChallengeResponseRetriever = cachingRetriever,
+                                limits = context.getLimits(),
+                                progressTaskUpdater = progressTaskUpdater
+                            )
+                            val mergedOutput = ByteArrayOutputStream()
+                            database.saveData(
+                                cacheFile = File.createTempFile("db_merge_", ".tmp", context.cacheDir),
+                                databaseOutputStream = { mergedOutput },
+                                masterCredential = null,
+                                challengeResponseRetriever = cachingRetriever,
+                                limits = context.getLimits()
+                            )
+                            mergedOutput.toByteArray()
+                        }
+                    )
                 } else {
                     database.saveData(
                         cacheFile = cacheFile,
@@ -121,6 +129,17 @@ open class SaveDatabaseRunnable(
     }
 
     override fun onFinishRun() {
+        // Wait for the in-flight WebDAV mirror sync before clearing the master
+        // credential, so a conflict merge still has the key it needs.
+        WebDavSyncManager.awaitPendingSync()
+        webDavTargetUri?.let { uri ->
+            val state = WebDavSyncManager.getSyncState(uri)
+            if (state.status == WebDavSyncManager.SyncStatus.CONFLICT ||
+                state.status == WebDavSyncManager.SyncStatus.ERROR
+            ) {
+                setError("WebDAV sync ${state.status}: ${state.lastError ?: "local copy saved, conflict copy preserved"}")
+            }
+        }
         // Need to call super.onFinishRun() in child class
         mMasterCredential?.clear()
         cachedHardwareResponse?.clear()

@@ -17,8 +17,8 @@
 
 ## 下载与安装
 
-- [GitHub Releases](https://github.com/liuxiao4538/KeePassWD/releases)：每个迭代版本均附带可直接安装的 APK（如 `KeePassWD-4.6.3-webdav-test7.apk`）。
-- 包名：`com.kunzisoft.keepass.libre`；当前版本 `4.6.3-webdav-test7`（`versionCode=46307`）。
+- [GitHub Releases](https://github.com/liuxiao4538/KeePassWD/releases)：每个迭代版本均附带可直接安装的 APK（如 `KeePassWD-4.6.3-webdav-test8.apk`）。
+- 包名：`com.kunzisoft.keepass.libre`；当前版本 `4.6.3-webdav-test8`（`versionCode=46308`）。
 - 与原版 KeePassDX 使用不同应用名称，可同时安装；二者数据库格式完全一致，可互开同一 `.kdbx` 文件。
 
 ### 使用流程
@@ -26,7 +26,8 @@
 1. 首页点击 WebDAV 按钮（或设置 → WebDAV 设置）填写服务器地址、账号、应用专用密码（坚果云需使用**应用密码**而非登录密码）。
 2. 点击「测试连接」验证连通性；「保存设置」仅保存并显示成功/失败，不跳转。
 3. 点击「保存并选择数据库」进入目录浏览器，选择 `.kdbx` 文件解锁。
-4. 遇到连接问题时勾选「开发模式」，复现后点「查看 / 分享调试日志」把日志发出来定位。
+4. 选定后会在本机 `filesDir` 建立持久化权威副本（不再随系统清理缓存消失）：打开数据库直接读本地副本（0 网络请求），保存先落本地再由后台串行同步到 WebDAV；远端与本地同时修改时触发 KDBX 语义合并，无法合并时保留 `.conflict-*.kdbx` 副本，绝不盲覆盖。
+5. 遇到连接问题时勾选「开发模式」，复现后点「查看 / 分享调试日志」把日志发出来定位。
 
 ## 每个迭代版本的增删改
 
@@ -41,6 +42,7 @@
 | [`4.6.3-webdav-test5`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test5) | OkHttp 修复 501 与 412 | **新增**：OkHttp 3.14.9 依赖、`conditionalPutSupportsUnquotedOpaqueEtag` 测试、真实坚果云端到端验证。**修改**：传输层由 `HttpURLConnection` 改为 OkHttp（原样发送 `PROPFIND`、强制 HTTP/1.1）；按服务端 ETag 引号风格镜像发送 `If-Match`；版本号 `46305`。**删除**：`setRequestMethod()` 反射回退与 JVM `--add-opens` 参数。**修复**：`PROPFIND` 恒 501（请求行被改写为 POST）、坚果云无引号 ETag 导致条件更新恒 412。 | 122 |
 | [`4.6.3-webdav-test6`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test6) | 状态栏适配与 KeePassWD 改名 | **新增**：`applyWebDavSystemBarsInsets()` 为 `statusBars` + `navigationBars` + `displayCutout` 预留安全边距。**修改**：`app_name`、`app_name_part2`、`database_default_name` 与 56 个语言文件共 343 处可见文案改为 `KeePassWD`；版本号 `46306`。**删除**：无文件删除（仅消除标题与状态栏重叠）。**修复**：`targetSdk 36` edge-to-edge 下 WebDAV 页面标题撞状态栏；与原版 KeePassDX 名称冲突。**保留**：上游版权署名、wiki 链接、样式名与内部密钥别名。 | 122 |
 | [`4.6.3-webdav-test7`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test7) | WebDAV 直连读写提速 | **新增**：共享 `OkHttpClient` + `ConnectionPool(8, 5 min)`、预认证 Basic、`GET + If-None-Match → 304` 条件 GET、点击文件后台 `prefetch()`、3 秒缓存新鲜窗口、4 项单元测试。**修改**：`openInputStream()` 由 `HEAD + GET` 改为单次条件 GET；保存后标记缓存新鲜；版本号 `46307`。**删除**：无文件删除（移除每次 TLS 握手、401 往返与冗余 HEAD）。**修复**：304 被重定向分支误判为 `Redirect without Location`。 | 126 |
+| [`4.6.3-webdav-test8`](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test8) | Floccus 式本地镜像与后台双向同步 | **新增**：`WebDavMirror` 三方判定（本地 SHA-256 / 基线 SHA-256 / 远端 ETag → NO_OP / UPLOAD / DOWNLOAD / MERGE）、`filesDir/webdav-mirror` 持久本地权威副本与基线副本/ETag/同步状态、单线程串行同步执行器、`commitLocalThenSync()`、`awaitPendingSync()`、13 项单元测试（含 5 项 Robolectric 端到端镜像同步）。**修改**：`openInputStream()` 改为直接读本地样本（0 网络请求）并调度后台同步；`SaveDatabaseRunnable` 保存先落本地再异步同步，等待同步完成才清理主凭据并上报 CONFLICT/ERROR；`prefetch()` 对 PROPFIND ETag 命中 0 请求；版本号 `46308`。**删除**：`cacheDir` 缓存作为权威副本、3 秒新鲜窗口、`openInputStream` 内联条件 GET（改为后台执行）。**修复**：旧版缓存向 `filesDir` 的一次性迁移、后台无凭据冲突时不盲覆盖而落 `.conflict-*.kdbx` 副本。 | 139 |
 
 ## 上游更新同步
 
