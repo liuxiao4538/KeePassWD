@@ -15,10 +15,50 @@
 | `4.6.3-webdav-test6` | `46ae0ba` | 修复状态栏碰撞、应用与界面显示名称改为 KeePassWD | 122 项单元测试通过 | [Release test6](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test6) |
 | `4.6.3-webdav-test7` | `cbe4c85` | 直连坚果云读写提速：连接池复用、预认证 Basic、条件 GET 304、点击预取 | 126 项单元测试通过 | [Release test7](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test7) |
 | `4.6.3-webdav-test8` | `a42227a7` | 借 Floccus 思路改为本地权威副本 + 基线快照 + 后台双向同步，打开/保存均 0 网络等待 | 139 项单元测试通过 | [Release test8](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test8) |
+| `4.6.3-webdav-test9` | `8d43fdc1` | 保存彻底解耦（真·静默上传）、回前台/定时后台同步、同步状态与立即同步 | 142 项单元测试通过 | [Release test9](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test9) |
 
 ---
 
-## 二、`4.6.3-webdav-test8`（当前版本）
+## 二、`4.6.3-webdav-test9`（当前版本）
+
+### 背景：用户确认 A+B+C 优化
+
+> 「可以，按 A+B+C 迭代 test9。」
+> 针对 test8 残留的三处等待感：保存仍 `awaitPendingSync()` 等一次后台 PUT；另一台设备改动需下次打开才生效；静默同步缺少状态可见性。
+
+### 新增（Add）
+
+- `database/.../webdav/WebDavSyncScheduler.kt`：每 15 分钟 `AlarmManager.setInexactRepeating`（`ELAPSED_REALTIME_WAKEUP`）+ `WebDavSyncReceiver`，无需前台服务与精确闹钟权限；进程被拉起后先 `initialize()` 再触发全量同步。
+- `WebDavSyncManager`：`knownUris` 持久化（`filesDir/webdav-known-uris.txt`，上限 50 条，仅保存不含凭据的 `webdav://` 虚拟 URI）、`syncAllKnown()`、`requestForegroundSync()`（30 秒节流）、`requestBackgroundSyncForAll()`、`pendingSyncs` 按 URI 跟踪。
+- `AppLifecycleObserver`：回前台触发 `requestForegroundSync()`，退到后台触发 `requestBackgroundSyncForAll()`。
+- `WebDavSettingsActivity` / `WebDavFileBrowserActivity`：同步状态区块（文件名、状态、上次同步时间、最近错误）与「立即同步」按钮；中英文字符串 11 条。
+- `WebDavMirrorSyncTest` 新增 3 项测试：保存不等待慢速 PUT、回前台同步拉取远端变更、已知 URI 跨初始化持久化；总计 **142 项单元测试通过**。
+
+### 修改（Change）
+
+- `SaveDatabaseRunnable`：保存时为主凭据与硬件密钥响应建立**独立副本**交给后台合并闭包，由 `onComplete` 无论成败立即 `clear()`；`onFinishRun()` 不再 `awaitPendingSync()`、不再等待同步结果上报错误——本地原子落盘即返回，WebDAV 上传完全静默。
+- `WebDavSyncManager.awaitPendingSync()`：由单个 `AtomicReference<Future>` 改为遍历所有在途同步任务，供测试与旧同步入口使用。
+- `app/build.gradle.kts`：`versionCode = 46309`、`versionName = "4.6.3-webdav-test9"`。
+
+### 删除（Remove）
+
+- 删除 `SaveDatabaseRunnable.onFinishRun()` 中的 `awaitPendingSync()` 与同步状态 `setError()` 阻塞判断（同步结果改为状态可见）。
+- 删除 `SaveDatabaseRunnable.webDavTargetUri` 字段（后台同步不再依赖保存任务生命周期）。
+
+### 修复（Fix）
+
+- 保存按钮需等坚果云 PUT 完成才返回的问题（服务端 PUT 延迟 1200 ms 时，提交本地保存 < 400 ms 返回）。
+- 多设备间「另一台改了、这台要下次打开才看到」的滞后：回前台与 15 分钟定时同步提前把远端变更合入本地镜像。
+- 静默同步失败无感知：设置页与文件浏览器可见 `已同步 / 待上传 / 远端有更新 / 冲突 / 同步失败` 与错误详情，并可手动立即同步。
+
+### 验证
+
+- `:database:testDebugUnitTest`：**142 项单元测试通过**；`:app:assembleLibreDebug` 构建成功。
+- APK 核验：`application-label:'KeePassWD'`、`versionCode='46309'`、`versionName='4.6.3-webdav-test9'`、`WebDavSyncReceiver` 已在 Manifest 注册。
+
+---
+
+## 三、`4.6.3-webdav-test8`（已归档）
 
 ### 背景：用户设想
 
@@ -79,7 +119,7 @@ Floccus 的本质不是「少读几次 WebDAV」，而是**把设备本地数据
 
 ---
 
-## 三、`4.6.3-webdav-test7`（已归档）
+## 四、`4.6.3-webdav-test7`（已归档）
 
 ### 背景：用户实测反馈
 
@@ -138,7 +178,7 @@ Floccus 的本质不是「少读几次 WebDAV」，而是**把设备本地数据
 
 ---
 
-## 四、`4.6.3-webdav-test6`（已归档）
+## 五、`4.6.3-webdav-test6`（已归档）
 
 ### 背景：用户实测反馈
 
@@ -175,7 +215,7 @@ Floccus 的本质不是「少读几次 WebDAV」，而是**把设备本地数据
 
 ---
 
-## 五、`4.6.3-webdav-test5`（已归档）
+## 六、`4.6.3-webdav-test5`（已归档）
 
 ### 背景：开发模式日志定位到两个真实协议故障
 
@@ -219,7 +259,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 六、`4.6.3-webdav-test4`（已归档）
+## 七、`4.6.3-webdav-test4`（已归档）
 
 ### 背景：用户实测「无法连接服务器」与开发模式诉求
 
@@ -256,7 +296,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 七、`4.6.3-webdav-test3`（已归档）
+## 八、`4.6.3-webdav-test3`（已归档）
 
 ### 修复（Fix）—— 用户实测「三个按钮都回首页且配置未保存」
 
@@ -288,7 +328,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 八、`4.6.3-webdav-test2`
+## 九、`4.6.3-webdav-test2`（已归档）
 
 ### 新增（Add）
 
@@ -334,7 +374,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 九、`4.6.3-webdav-test1`（初版）
+## 十、`4.6.3-webdav-test1`（初版）
 
 ### 新增（Add）
 - `INTERNET` 权限与 WebDAV 设置页、首页入口、偏好设置入口（`AndroidManifest.xml`、`WebDavSettingsActivity.kt`、`MainPreferenceFragment.kt`、`preferences.xml`、`activity_file_selection.xml`）。
@@ -355,7 +395,7 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 
 ---
 
-## 十、文件级统计
+## 十一、文件级统计
 
 | 版本 | 文件数 | 新增行 | 删除行 |
 |---|---|---|---|
@@ -367,8 +407,9 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 | `4.6.3-webdav-test6` | 62 | +433 | -355 |
 | `4.6.3-webdav-test7` | 7 | +324 | -36 |
 | `4.6.3-webdav-test8` | 9 | +816 | -159 |
+| `4.6.3-webdav-test9` | 13 | +401 | -45 |
 
-## 十一、迭代约定
+## 十二、迭代约定
 
 后续每次改动遵循同一流程：
 1. 代码改动 + 单元测试：`:database:testDebugUnitTest :app:assembleLibreDebug` 全绿。

@@ -1,3 +1,13 @@
+KeePassWD(4.6.3-webdav-test9)
+ * Finish the Floccus-style local-mirror experience requested as A+B+C:
+ * Add WebDavSyncScheduler (15-minute inexact repeating AlarmManager + WebDavSyncReceiver) for periodic background convergence
+ * Add persistent list of known WebDAV database URIs (credentials-free virtual webdav:// URIs), syncAllKnown(), throttled foreground sync and backgrounding sync
+ * Add sync status section (status, last sync time, last error) and "Sync now" button in WebDAV settings and file browser
+ * Change SaveDatabaseRunnable to hand an independent master-credential copy to the background merge closure; onFinishRun no longer blocks on awaitPendingSync, so saving returns immediately after committing the local mirror
+ * Remove blocking awaitPendingSync() and sync error setError() from SaveDatabaseRunnable.onFinishRun; sync failures are now visible in the sync status UI
+ * Add 3 unit tests (non-blocking save, foreground sync pull, known URI persistence): 142 tests pass
+ * Change versionCode (46309) and versionName (4.6.3-webdav-test9)
+
 KeePassWD(4.6.3-webdav-test8)
  * Adopt Floccus-style local mirror + background two-way sync (still direct Nutstore/坚果云 WebDAV, no DAVx5/SAF):
  * Add WebDavMirror (pure three-way decision: local SHA-256 vs baseline SHA-256 vs remote ETag -> NO_OP / UPLOAD / DOWNLOAD / MERGE)
