@@ -14,7 +14,7 @@
 | `4.6.3-webdav-test5` | `5599382` | 改用 OkHttp 修复 PROPFIND 501、适配坚果云无引号 ETag 修复 PUT 412；真实坚果云端到端验证通过 | 122 项单元测试通过 | [Release test5](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test5) |
 | `4.6.3-webdav-test6` | `46ae0ba` | 修复状态栏碰撞、应用与界面显示名称改为 KeePassWD | 122 项单元测试通过 | [Release test6](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test6) |
 | `4.6.3-webdav-test7` | `cbe4c85` | 直连坚果云读写提速：连接池复用、预认证 Basic、条件 GET 304、点击预取 | 126 项单元测试通过 | [Release test7](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test7) |
-| `4.6.3-webdav-test8` | 本提交 | 借 Floccus 思路改为本地权威副本 + 基线快照 + 后台双向同步，打开/保存均 0 网络等待 | 139 项单元测试通过 | [Release test8](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test8) |
+| `4.6.3-webdav-test8` | `a42227a7` | 借 Floccus 思路改为本地权威副本 + 基线快照 + 后台双向同步，打开/保存均 0 网络等待 | 139 项单元测试通过 | [Release test8](https://github.com/liuxiao4538/KeePassWD/releases/tag/4.6.3-webdav-test8) |
 
 ---
 
@@ -364,6 +364,9 @@ PROPFIND https://dav.jianguoyun.com/dav/KeePass/ -> HTTP 501 in 209ms wwwAuth=nu
 | `4.6.3-webdav-test3` | 8 | +约130 | -约40 |
 | `4.6.3-webdav-test4` | 12 | +266 | -19 |
 | `4.6.3-webdav-test5` | 6 | +207 | -176 |
+| `4.6.3-webdav-test6` | 62 | +433 | -355 |
+| `4.6.3-webdav-test7` | 7 | +324 | -36 |
+| `4.6.3-webdav-test8` | 9 | +816 | -159 |
 
 ## 十一、迭代约定
 
